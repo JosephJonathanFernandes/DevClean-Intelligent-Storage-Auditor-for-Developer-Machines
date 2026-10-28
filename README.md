@@ -57,6 +57,12 @@ DevClean is designed for environments where a wrong deletion could ruin a develo
 | **Safe rollback / undo** | Yes (trash-based) | No (permanent delete) |
 | **Zero Telemetry Guarantee** | Yes | No |
 | **Node.js support** | Yes (node_modules, npm/pnpm/yarn caches) | No |
+| **Duplicate file detection** | Yes (SHA-256 content hashing) | No |
+| **Parallel scanning** | Yes (ThreadPoolExecutor) | No (sequential) |
+| **Watch mode** | Yes (periodic re-scan with deltas) | No |
+| **HTML treemap report** | Yes (D3.js visualization) | No |
+| **Glob exclude patterns** | Yes (fnmatch support) | No (literal paths only) |
+| **Go / Rust / .NET / JetBrains caches** | Yes | No |
 
 ---
 
@@ -83,8 +89,24 @@ DevClean is designed for environments where a wrong deletion could ruin a develo
 - **Plugin System**: Analyzers are independently discoverable and load via `importlib.metadata.entry_points`. Isolated failures do not crash the engine.
 - **Machine-Readable**: Emits schemas natively (`--json`, `--ndjson`) for CI/CD automation and `devclean diff` support.
 - **Cross-Platform**: Native support for Windows, macOS, and Linux with OS-appropriate path resolution.
+- **Parallel Scanning**: Analyzers run concurrently via `ThreadPoolExecutor` for faster scans on multi-core machines.
+- **Duplicate File Detection**: SHA-256 content hashing finds identical files across the scanned roots.
 - **Safe Rollback**: Deleted items are moved to a trash folder (`~/.devclean/trash/`) and can be restored with `devclean undo`.
+- **Watch Mode**: Periodically re-scan and report changes in reclaimable space with delta reporting.
+- **HTML Treemap Report**: Interactive D3.js treemap visualization with risk-level filtering.
+- **Glob Exclude Patterns**: Flexible file exclusion via glob patterns (`*.log`, `temp/*`, etc.).
 - **Zero Telemetry**: No analytics, no tracking, and no external API calls during built-in analysis.
+
+## Supported Analyzers
+| Analyzer | Detects |
+|----------|---------|
+| **Python** | pip cache, virtualenvs, conda envs, Python installations |
+| **Node.js** | node_modules, npm cache, pnpm store, Yarn cache |
+| **Chrome** | AI models, browser cache, user profiles |
+| **Docker** | volumes, build cache, backend data |
+| **WSL** | distro virtual disks |
+| **Duplicate** | Identical files (SHA-256 content hash) |
+| **Toolchain** | Go module cache, Rust cargo, .NET NuGet, JetBrains caches |
 
 ## Usage Workflows
 
@@ -127,7 +149,16 @@ devclean undo
 devclean undo --all
 ```
 
-### 7. Report Diffing
+### 7. Watch Mode (Periodic Re-scan)
+```bash
+# Scan every 60 seconds (default)
+devclean watch
+
+# Scan every 30 seconds on a specific path
+devclean watch --interval 30 ./projects
+```
+
+### 8. Report Diffing
 ```bash
 devclean report --json before.json
 # ... days later ...
