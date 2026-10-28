@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+
 @dataclass(frozen=True)
 class AnalyzerResult:
     """
@@ -12,7 +13,7 @@ class AnalyzerResult:
     duration_seconds: float
     errors: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
-    
+
     @property
     def is_success(self) -> bool:
         return len(self.errors) == 0

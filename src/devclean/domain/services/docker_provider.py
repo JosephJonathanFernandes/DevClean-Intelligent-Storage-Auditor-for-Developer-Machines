@@ -1,7 +1,9 @@
-from typing import Protocol, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
+from typing import Protocol
+
 
 @dataclass(frozen=True)
 class DockerVolumeInfo:

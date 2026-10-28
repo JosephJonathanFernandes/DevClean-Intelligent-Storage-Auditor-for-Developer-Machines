@@ -1,14 +1,11 @@
-from typing import Iterable
-from pathlib import Path
+from collections.abc import Iterable
 
-from devclean.domain.services.detector import Detector
-from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.entities.audit_item import AuditItem
-
+from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.enums.category import Category
-from devclean.domain.enums.risk_level import RiskLevel
 from devclean.domain.enums.confidence_level import ConfidenceLevel
-
+from devclean.domain.enums.risk_level import RiskLevel
+from devclean.domain.services.detector import Detector
 from devclean.infrastructure.filesystem.size import calculate_directory_size
 
 
@@ -23,21 +20,21 @@ class CondaDetector(Detector):
             context.services.paths.user_profile / "anaconda3" / "envs",
             context.services.paths.local_app_data / "conda" / "conda" / "envs"
         ]
-        
+
         for base_path in candidates:
             if not base_path.exists() or context.cancelled():
                 continue
-                
+
             try:
                 for env_dir in base_path.iterdir():
                     if context.cancelled():
                         break
-                        
+
                     if not env_dir.is_dir():
                         continue
-                        
+
                     size = calculate_directory_size(env_dir, context.cancelled)
-                    
+
 
                     yield AuditItem(
                         path=env_dir,

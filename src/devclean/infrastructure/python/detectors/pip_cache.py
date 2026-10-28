@@ -1,15 +1,11 @@
-from typing import Iterable
-from pathlib import Path
-import uuid
+from collections.abc import Iterable
 
-from devclean.domain.services.detector import Detector
-from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.entities.audit_item import AuditItem
-
+from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.enums.category import Category
-from devclean.domain.enums.risk_level import RiskLevel
 from devclean.domain.enums.confidence_level import ConfidenceLevel
-
+from devclean.domain.enums.risk_level import RiskLevel
+from devclean.domain.services.detector import Detector
 from devclean.infrastructure.filesystem.size import calculate_directory_size
 
 
@@ -20,17 +16,17 @@ class PipCacheDetector(Detector):
 
     def detect(self, context: ScanContext) -> Iterable[AuditItem]:
         local_app_data = context.services.paths.local_app_data
-        
+
         # Standard pip cache on Windows: %LOCALAPPDATA%\pip\cache
         # Or Unix: ~/.cache/pip
         pip_cache_path = local_app_data / "pip" / "cache"
-        
+
         if pip_cache_path.exists() and pip_cache_path.is_dir():
             if context.cancelled():
                 return
-                
+
             size = calculate_directory_size(pip_cache_path, context.cancelled)
-            
+
             if size > 0:
 
                 yield AuditItem(

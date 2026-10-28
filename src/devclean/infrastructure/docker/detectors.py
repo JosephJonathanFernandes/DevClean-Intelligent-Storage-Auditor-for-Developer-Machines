@@ -1,13 +1,13 @@
-from typing import Iterable
-from devclean.domain.entities.scan_context import ScanContext
+from collections.abc import Iterable
+
 from devclean.domain.entities.audit_item import AuditItem
-
+from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.enums.category import Category
-from devclean.domain.enums.risk_level import RiskLevel
 from devclean.domain.enums.confidence_level import ConfidenceLevel
-
+from devclean.domain.enums.risk_level import RiskLevel
 from devclean.domain.services.detector import Detector
 from devclean.infrastructure.docker.filesystem_provider import FilesystemDockerProvider
+
 
 class DockerBackendDetector(Detector):
     @property
@@ -17,7 +17,7 @@ class DockerBackendDetector(Detector):
     def detect(self, context: ScanContext) -> Iterable[AuditItem]:
         provider = FilesystemDockerProvider(context)
         disk_path = provider.get_wsl_backend_disk()
-        
+
         if disk_path:
             yield AuditItem(
                 path=disk_path,

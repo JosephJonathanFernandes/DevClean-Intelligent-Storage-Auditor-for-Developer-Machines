@@ -1,8 +1,8 @@
-from dataclasses import dataclass
-from typing import Any
 import uuid
+from dataclasses import dataclass
 
 from devclean.domain.entities.audit_item import AuditItem
+
 
 @dataclass(frozen=True)
 class Event:

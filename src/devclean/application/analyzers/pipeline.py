@@ -1,19 +1,14 @@
 import time
 import uuid
-from typing import Iterable
+from collections.abc import Iterable
 
+from devclean.application.analyzers.registry import AnalyzerRegistry
+from devclean.application.events.event_bus import EventBus
+from devclean.domain.entities.analyzer_result import AnalyzerResult
 from devclean.domain.entities.audit_item import AuditItem
 from devclean.domain.entities.scan_context import ScanContext
-from devclean.domain.entities.analyzer_result import AnalyzerResult
 from devclean.domain.entities.scan_statistics import ScanStatistics
-from devclean.domain.events import (
-    AnalyzerStarted,
-    AnalyzerCompleted,
-    AnalyzerFailed,
-    ItemDiscovered
-)
-from devclean.application.events.event_bus import EventBus
-from devclean.application.analyzers.registry import AnalyzerRegistry
+from devclean.domain.events import AnalyzerCompleted, AnalyzerFailed, AnalyzerStarted, ItemDiscovered
 
 
 class AnalyzerPipeline:
@@ -34,11 +29,11 @@ class AnalyzerPipeline:
         This must be fully consumed to populate self.results and self.statistics.
         """
         self.results = []
-        
+
         analyzers_run = 0
         analyzers_failed = 0
         permission_errors = 0
-        
+
         pipeline_start = time.perf_counter()
 
         for analyzer in self._registry.get_all():
@@ -47,7 +42,7 @@ class AnalyzerPipeline:
 
             name = analyzer.metadata.name
             analyzers_run += 1
-            
+
             self._event_bus.publish(AnalyzerStarted(
                 scan_id=scan_id,
                 timestamp=time.perf_counter(),
@@ -64,10 +59,10 @@ class AnalyzerPipeline:
                 for item in analyzer.scan(context):
                     if context.cancelled():
                         break
-                        
+
                     items_found += 1
                     total_size += item.size_bytes
-                    
+
                     self._event_bus.publish(ItemDiscovered(
                         scan_id=scan_id,
                         timestamp=time.perf_counter(),
@@ -84,16 +79,16 @@ class AnalyzerPipeline:
                     duration_seconds=duration,
                     items_found=items_found
                 ))
-                
+
             except Exception as e:
                 duration = time.perf_counter() - start_time
                 analyzers_failed += 1
                 error_msg = str(e)
                 errors.append(error_msg)
-                
+
                 if isinstance(e, PermissionError):
                     permission_errors += 1
-                
+
                 self._event_bus.publish(AnalyzerFailed(
                     scan_id=scan_id,
                     timestamp=time.perf_counter(),

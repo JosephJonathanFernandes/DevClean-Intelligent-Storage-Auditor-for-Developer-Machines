@@ -1,6 +1,5 @@
-from dataclasses import dataclass
-from typing import Tuple, Optional
 import uuid
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
@@ -10,7 +9,7 @@ class CleanupResult:
     success: bool
     freed_bytes: int
     duration_ms: float
-    error: Optional[str] = None
+    error: str | None = None
     rollback_available: bool = False
 
 
@@ -18,8 +17,8 @@ class CleanupResult:
 class ValidationReport:
     """The outcome of the pre-execution validation phase."""
     passed: bool
-    warnings: Tuple[str, ...] = ()
-    errors: Tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
+    errors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -30,4 +29,4 @@ class CleanupExecutionReport:
     skipped: int
     total_freed_bytes: int
     duration_ms: float
-    results: Tuple[CleanupResult, ...]
+    results: tuple[CleanupResult, ...]

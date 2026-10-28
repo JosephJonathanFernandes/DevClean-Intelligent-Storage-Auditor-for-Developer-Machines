@@ -1,5 +1,6 @@
 from enum import Enum
 
+
 class RecommendationReason(Enum):
     LARGE_SAFE_RECLAIM = "large_safe_reclaim"
     DUPLICATE_RUNTIME = "duplicate_runtime"

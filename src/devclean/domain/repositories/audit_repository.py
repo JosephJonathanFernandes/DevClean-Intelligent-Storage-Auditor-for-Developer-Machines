@@ -11,7 +11,7 @@ class AuditRepository(Protocol):
     def save(self, report: AuditReport) -> None:
         """Persist a newly generated audit report."""
         ...
-        
+
     def get_latest(self) -> AuditReport | None:
         """Retrieve the most recent audit report."""
         ...

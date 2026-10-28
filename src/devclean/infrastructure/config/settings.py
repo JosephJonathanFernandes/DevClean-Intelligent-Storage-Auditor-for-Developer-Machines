@@ -1,7 +1,9 @@
 import os
-from pathlib import Path
 from dataclasses import dataclass, field
+from pathlib import Path
+
 import tomllib
+
 
 @dataclass
 class ScanSettings:
@@ -31,7 +33,7 @@ class Settings:
         3. Environment variables
         """
         settings = cls()
-        
+
         # Determine config path
         if config_file is None:
             default_config = Path.home() / ".devclean" / "config.toml"
@@ -45,14 +47,14 @@ class Settings:
             try:
                 with settings.config_path.open("rb") as f:
                     data = tomllib.load(f)
-                    
+
                 if "scan" in data:
                     settings.scan.exclude = data["scan"].get("exclude", settings.scan.exclude)
                 if "cleanup" in data:
                     settings.cleanup.policy = data["cleanup"].get("policy", settings.cleanup.policy)
                 if "reports" in data:
                     settings.reports.default_format = data["reports"].get("default_format", settings.reports.default_format)
-            except Exception as e:
+            except Exception:
                 # In a real app we'd log this, but we'll let it fail soft for now
                 pass
 
@@ -61,9 +63,9 @@ class Settings:
         if env_exclude is not None:
             # e.g. "node_modules,.git"
             settings.scan.exclude = [x.strip() for x in env_exclude.split(",") if x.strip()]
-            
+
         env_policy = os.getenv("DEVCLEAN_POLICY")
         if env_policy:
             settings.cleanup.policy = env_policy
-            
+
         return settings

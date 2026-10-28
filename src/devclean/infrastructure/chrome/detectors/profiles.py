@@ -1,15 +1,12 @@
-from typing import Iterable
-from pathlib import Path
 import re
+from collections.abc import Iterable
 
-from devclean.domain.services.detector import Detector
-from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.entities.audit_item import AuditItem
-
+from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.enums.category import Category
-from devclean.domain.enums.risk_level import RiskLevel
 from devclean.domain.enums.confidence_level import ConfidenceLevel
-from devclean.domain.enums.cleanup import RollbackStrategy, CleanupOperation
+from devclean.domain.enums.risk_level import RiskLevel
+from devclean.domain.services.detector import Detector
 from devclean.infrastructure.filesystem.size import calculate_directory_size
 
 
@@ -20,22 +17,22 @@ class ChromeProfileDetector(Detector):
 
     def detect(self, context: ScanContext) -> Iterable[AuditItem]:
         chrome_user_data = context.services.paths.local_app_data / "Google" / "Chrome" / "User Data"
-        
+
         if not chrome_user_data.exists():
             return
-            
+
         try:
             for item in chrome_user_data.iterdir():
                 if context.cancelled():
                     break
-                    
+
                 if not item.is_dir():
                     continue
-                    
+
                 # Match "Default" or "Profile X"
                 if item.name == "Default" or re.match(r"^Profile \d+$", item.name):
                     size = calculate_directory_size(item, context.cancelled)
-                    
+
 
                     yield AuditItem(
                         path=item,

@@ -1,7 +1,9 @@
 from dataclasses import dataclass, field
 from pathlib import Path
-from devclean.domain.enums.cleanup import RollbackStrategy, CleanupOperation
+
 from devclean.domain.entities.cleanup_permissions import CleanupPermissions
+from devclean.domain.enums.cleanup import CleanupOperation, RollbackStrategy
+
 
 @dataclass(frozen=True)
 class Recommendation:

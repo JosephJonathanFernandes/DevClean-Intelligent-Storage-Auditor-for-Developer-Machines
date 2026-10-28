@@ -1,6 +1,5 @@
-import logging
 import importlib.metadata
-from typing import Dict, List, Type
+import logging
 
 from devclean.domain.services.analyzer import Analyzer
 
@@ -28,7 +27,7 @@ class AnalyzerRegistry:
     def get_all(self) -> list[Analyzer]:
         # Return sorted by priority (lowest number = highest priority)
         return sorted(self._analyzers.values(), key=lambda a: a.metadata.priority)
-        
+
     def get_failed_plugins(self) -> dict[str, str]:
         """Returns a dict of plugin name to error message."""
         return self._failed_plugins.copy()
@@ -37,7 +36,7 @@ class AnalyzerRegistry:
         """Discover and load external analyzers via entry points."""
         if self._frozen:
             raise RegistryFrozenError("Cannot load plugins after registry is frozen.")
-            
+
         group = "devclean.analyzers"
         try:
             # Python 3.10+
@@ -48,7 +47,7 @@ class AnalyzerRegistry:
 
         for ep in eps:
             try:
-                analyzer_cls: Type[Analyzer] = ep.load()
+                analyzer_cls: type[Analyzer] = ep.load()
                 # Instantiate
                 analyzer_instance = analyzer_cls()
                 self.register(analyzer_instance)

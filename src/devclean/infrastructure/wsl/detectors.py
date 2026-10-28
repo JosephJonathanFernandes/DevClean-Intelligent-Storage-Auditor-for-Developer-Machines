@@ -1,13 +1,13 @@
-from typing import Iterable
-from devclean.domain.entities.scan_context import ScanContext
+from collections.abc import Iterable
+
 from devclean.domain.entities.audit_item import AuditItem
-
+from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.enums.category import Category
-from devclean.domain.enums.risk_level import RiskLevel
 from devclean.domain.enums.confidence_level import ConfidenceLevel
-
+from devclean.domain.enums.risk_level import RiskLevel
 from devclean.domain.services.detector import Detector
 from devclean.infrastructure.wsl.filesystem_provider import FilesystemWSLProvider
+
 
 class WSLDistroDetector(Detector):
     @property

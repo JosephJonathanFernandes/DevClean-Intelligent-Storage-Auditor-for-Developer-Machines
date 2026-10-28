@@ -1,19 +1,17 @@
 import json
-from typing import List, Dict, Any, Iterable
-from pathlib import Path
+from collections.abc import Iterable
 
-from rich.console import Console
-from rich.table import Table
-from rich.panel import Panel
-from rich.text import Text
-from rich.tree import Tree
-from rich.rule import Rule
 import questionary
+from rich.console import Console
+from rich.panel import Panel
+from rich.rule import Rule
+from rich.table import Table
+from rich.text import Text
 
 from devclean.domain.entities.audit_report import AuditReport
-from devclean.domain.entities.cleanup_plan import CleanupPlan, CleanupAction
-from devclean.domain.enums.risk_level import RiskLevel
+from devclean.domain.entities.cleanup_plan import CleanupAction, CleanupPlan
 from devclean.domain.enums.category import Category
+from devclean.domain.enums.risk_level import RiskLevel
 
 
 class ConsolePresenter:
@@ -45,12 +43,12 @@ class ConsolePresenter:
     def show_scan_summary(self, report: AuditReport) -> None:
         """Shows the final summary after a scan completes."""
         self.console.print("\n[bold green]Scan complete[/bold green]\n")
-        
+
         reclaimable = self._format_bytes(report.summary.reclaimable_size_bytes)
         self.console.print(f"[bold]Potential reclaim:[/bold] [cyan]{reclaimable}[/cyan]\n")
 
         # Group by risk
-        items_by_risk: Dict[RiskLevel, list] = {r: [] for r in RiskLevel}
+        items_by_risk: dict[RiskLevel, list] = {r: [] for r in RiskLevel}
         for item in report.items:
             items_by_risk[item.risk_level].append(item)
 
@@ -59,15 +57,15 @@ class ConsolePresenter:
             items = items_by_risk[risk]
             if not items:
                 continue
-                
+
             color = self._risk_color(risk)
             self.console.print(f"\n[{color}]{risk.name}[/{color}]")
-            
+
             # Group by category for cleaner display
-            category_totals: Dict[Category, int] = {}
+            category_totals: dict[Category, int] = {}
             for item in items:
                 category_totals[item.category] = category_totals.get(item.category, 0) + item.size_bytes
-                
+
             for cat, size in sorted(category_totals.items(), key=lambda x: x[1], reverse=True):
                 self.console.print(f"  {cat.value.replace('_', ' ').capitalize().ljust(30)} {self._format_bytes(size)}")
 
@@ -89,10 +87,10 @@ class ConsolePresenter:
             decision = action.decision
             risk = decision.item.risk_level
             color = self._risk_color(risk)
-            
+
             action_desc = f"{decision.recommendation.operation.name.replace('_', ' ').capitalize()} {decision.item.description}"
             size_str = self._format_bytes(decision.item.size_bytes)
-            
+
             table.add_row(
                 action_desc,
                 f"[{color}]{risk.name}[/{color}]",
@@ -101,12 +99,12 @@ class ConsolePresenter:
             )
 
         self.console.print(table)
-        
+
         # Build trust message
         safe_msg = "[bold green]Will not delete installed Python packages, virtual environments, user documents, or Chrome profiles.[/bold green]"
         self.console.print(Panel(safe_msg, title="Safety Guarantee", border_style="green"))
 
-    def prompt_interactive_selection(self, actions: Iterable[CleanupAction]) -> List[CleanupAction]:
+    def prompt_interactive_selection(self, actions: Iterable[CleanupAction]) -> list[CleanupAction]:
         """Prompts the user to select which actions to execute."""
         action_list = list(actions)
         if not action_list:
@@ -121,18 +119,18 @@ class ConsolePresenter:
             "Select actions to execute:",
             choices=choices
         ).ask()
-        
+
         # ask() returns None if user aborted (Ctrl+C)
         return selected or []
 
-    def prompt_confirmation(self, plan: CleanupPlan, selected_actions: List[CleanupAction]) -> bool:
+    def prompt_confirmation(self, plan: CleanupPlan, selected_actions: list[CleanupAction]) -> bool:
         """Provides a safe summary prompt."""
         if not selected_actions:
             self.console.print("[yellow]No actions selected. Aborting.[/yellow]")
             return False
 
         total_bytes = sum(a.decision.item.size_bytes for a in selected_actions)
-        
+
         auto_rollback = sum(1 for a in selected_actions if 'AUTOMATICALLY' in a.decision.recommendation.rollback.name)
         manual_rollback = len(selected_actions) - auto_rollback
 
@@ -156,7 +154,7 @@ class ConsolePresenter:
             self.console.print("[bold green]Cleanup completed successfully![/bold green]")
         self.console.print(f"Total space freed: [bold cyan]{self._format_bytes(bytes_freed)}[/bold cyan]")
 
-    def show_history(self, log_lines: List[str]) -> None:
+    def show_history(self, log_lines: list[str]) -> None:
         """Parses the JSON audit logs and displays history."""
         if not log_lines:
             self.console.print("No history found.")
@@ -169,7 +167,7 @@ class ConsolePresenter:
                 freed = entry.get("freed_bytes", 0)
                 policy = entry.get("policy", "unknown")
                 mode = entry.get("mode", "unknown")
-                
+
                 self.console.print(f"[bold]{date_str}[/bold] ({mode})")
                 self.console.print(f"Freed: [cyan]{self._format_bytes(freed)}[/cyan]")
                 self.console.print(f"Policy: {policy}\n")

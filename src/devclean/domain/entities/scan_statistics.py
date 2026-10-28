@@ -1,10 +1,10 @@
-from dataclasses import dataclass, field
-from typing import Sequence
+from dataclasses import dataclass
+
 
 @dataclass(frozen=True)
 class ScanStatistics:
     """Operational metrics for the entire scan process."""
-    
+
     total_analyzers: int = 0
     analyzers_run: int = 0
     analyzers_failed: int = 0

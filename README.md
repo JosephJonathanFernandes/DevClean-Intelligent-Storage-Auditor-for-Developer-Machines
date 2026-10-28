@@ -53,7 +53,10 @@ DevClean is designed for environments where a wrong deletion could ruin a develo
 | **Plugin architecture** | Yes (standard Python entry_points) | Rarely |
 | **Dry-run by default** | Yes | Sometimes |
 | **Audit history** | Yes | No |
+| **Cross-platform** | Yes (Windows, macOS, Linux) | No (usually Windows only) |
+| **Safe rollback / undo** | Yes (trash-based) | No (permanent delete) |
 | **Zero Telemetry Guarantee** | Yes | No |
+| **Node.js support** | Yes (node_modules, npm/pnpm/yarn caches) | No |
 
 ---
 
@@ -79,6 +82,9 @@ DevClean is designed for environments where a wrong deletion could ruin a develo
 - **Event-Driven Progress**: Zero UI polling; CLI components react asynchronously to backend lifecycle events.
 - **Plugin System**: Analyzers are independently discoverable and load via `importlib.metadata.entry_points`. Isolated failures do not crash the engine.
 - **Machine-Readable**: Emits schemas natively (`--json`, `--ndjson`) for CI/CD automation and `devclean diff` support.
+- **Cross-Platform**: Native support for Windows, macOS, and Linux with OS-appropriate path resolution.
+- **Safe Rollback**: Deleted items are moved to a trash folder (`~/.devclean/trash/`) and can be restored with `devclean undo`.
+- **Zero Telemetry**: No analytics, no tracking, and no external API calls during built-in analysis.
 
 ## Usage Workflows
 
@@ -109,7 +115,19 @@ devclean doctor
 devclean version --verbose
 ```
 
-### 5. Report Diffing
+### 5. Configuration
+```bash
+devclean config-init
+```
+
+### 6. Undo / Rollback
+```bash
+devclean undo
+# Undo all recorded cleanups
+devclean undo --all
+```
+
+### 7. Report Diffing
 ```bash
 devclean report --json before.json
 # ... days later ...

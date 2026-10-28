@@ -1,18 +1,18 @@
+import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Mapping
-import uuid
 
 from devclean.domain.enums.category import Category
-from devclean.domain.enums.risk_level import RiskLevel
 from devclean.domain.enums.confidence_level import ConfidenceLevel
+from devclean.domain.enums.risk_level import RiskLevel
 
 
 @dataclass(frozen=True)
 class AuditItem:
     """Represents a discovered storage artifact on the system."""
-    
+
     path: Path
     size_bytes: int
     category: Category
@@ -20,7 +20,7 @@ class AuditItem:
     description: str
     confidence: ConfidenceLevel
 
-    
+
     last_modified: datetime | None = None
     owner: str | None = None
     metadata: Mapping[str, str | int | float | bool] = field(default_factory=dict, hash=False)

@@ -1,17 +1,10 @@
+from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Generator
 
-from rich.progress import (
-    Progress,
-    SpinnerColumn,
-    TextColumn,
-    BarColumn,
-    TaskProgressColumn,
-    TimeElapsedColumn
-)
+from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TimeElapsedColumn
 
-from devclean.domain.events import Event, AnalyzerStarted, AnalyzerCompleted, ItemDiscovered
 from devclean.application.events.event_bus import EventSubscriber
+from devclean.domain.events import AnalyzerCompleted, AnalyzerStarted, Event, ItemDiscovered
 
 
 class ProgressSubscriber(EventSubscriber):
@@ -46,7 +39,7 @@ class ProgressSubscriber(EventSubscriber):
 
         if isinstance(event, AnalyzerStarted):
             self.progress.update(
-                self.task_id, 
+                self.task_id,
                 description=f"[cyan]Scanning {event.analyzer_name}...[/cyan] | Items: {self.items_found} | Reclaim: {self._format_bytes(self.bytes_found)}"
             )
 
@@ -54,10 +47,10 @@ class ProgressSubscriber(EventSubscriber):
             self.items_found += 1
             self.bytes_found += event.item.size_bytes
             self.progress.update(
-                self.task_id, 
+                self.task_id,
                 description=f"[cyan]Scanning {event.analyzer_name}...[/cyan] | Items: {self.items_found} | Reclaim: {self._format_bytes(self.bytes_found)}"
             )
-            
+
         elif isinstance(event, AnalyzerCompleted):
             self.progress.update(
                 self.task_id,

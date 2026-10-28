@@ -1,5 +1,6 @@
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
+
 
 def calculate_directory_size(path: Path, is_cancelled: Callable[[], bool]) -> int:
     """
@@ -9,7 +10,7 @@ def calculate_directory_size(path: Path, is_cancelled: Callable[[], bool]) -> in
     - Checks for cancellation during long traversals.
     """
     total_size = 0
-    
+
     if not path.exists():
         return total_size
 
@@ -20,19 +21,19 @@ def calculate_directory_size(path: Path, is_cancelled: Callable[[], bool]) -> in
     while stack:
         if is_cancelled():
             break
-            
+
         current_dir = stack.pop()
-        
+
         try:
             for item in current_dir.iterdir():
                 if is_cancelled():
                     break
-                    
+
                 try:
                     # Do not follow symlinks
                     if item.is_symlink():
                         continue
-                        
+
                     if item.is_dir():
                         stack.append(item)
                     elif item.is_file():

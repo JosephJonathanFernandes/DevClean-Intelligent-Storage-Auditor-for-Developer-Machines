@@ -1,7 +1,8 @@
-import logging
 import json
-from typing import Callable, Protocol, TypeVar
+import logging
 from collections import defaultdict
+from collections.abc import Callable
+from typing import Protocol, TypeVar
 
 from devclean.domain.events import Event
 
@@ -14,7 +15,7 @@ class EventSubscriber(Protocol):
 
 class EventBus:
     """A lightweight in-memory event bus for application events."""
-    
+
     def __init__(self) -> None:
         self._subscribers: dict[type[Event], list[Callable[[Event], None]]] = defaultdict(list)
         self._global_subscribers: list[Callable[[Event], None]] = []
@@ -30,17 +31,17 @@ class EventBus:
     def publish(self, event: Event) -> None:
         """Publish an event to all interested subscribers."""
         event_type = type(event)
-        
+
         for handler in self._subscribers[event_type]:
             handler(event)
-            
+
         for handler in self._global_subscribers:
             handler(event)
 
 
 class LoggingSubscriber:
     """A subscriber that converts domain events into structured JSON logs."""
-    
+
     def __init__(self, logger: logging.Logger) -> None:
         self._logger = logger
 
@@ -54,10 +55,10 @@ class LoggingSubscriber:
             # Convert UUIDs to strings for JSON serialization
             data['scan_id'] = str(data['scan_id'])
             data['event_type'] = event.__class__.__name__
-            
+
             # Remove complex objects like AuditItem from raw logs to avoid huge outputs,
             # or summarize them.
             if 'item' in data:
                 data['item'] = str(data['item'].path)
-                
+
             self._logger.debug(json.dumps(data))

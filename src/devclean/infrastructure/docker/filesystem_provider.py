@@ -1,8 +1,9 @@
-from typing import Iterable
+from collections.abc import Iterable
 from pathlib import Path
 
 from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.services.docker_provider import DockerProvider, DockerVolumeInfo
+
 
 class FilesystemDockerProvider(DockerProvider):
     def __init__(self, context: ScanContext):
@@ -35,7 +36,7 @@ class FilesystemDockerProvider(DockerProvider):
                         )
         except OSError:
             pass
-                    
+
     def get_build_cache_dirs(self) -> Iterable[Path]:
         """Attempts to find buildx/buildkit cache dirs."""
         buildkit_path = Path(r"\\wsl$\docker-desktop-data\version-pack-data\community\docker\buildkit")

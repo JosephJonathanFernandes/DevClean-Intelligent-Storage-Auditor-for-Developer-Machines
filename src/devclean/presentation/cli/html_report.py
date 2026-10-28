@@ -1,14 +1,14 @@
 import platform
 from datetime import datetime
-from typing import Optional
 
-from devclean.domain.entities.scan_result import ScanResult
 from devclean.domain.entities.cleanup_plan import CleanupPlan
+from devclean.domain.entities.scan_result import ScanResult
 from devclean.domain.enums.risk_level import RiskLevel
+
 
 class HTMLReportGenerator:
     """Generates a dedicated HTML report from audit results."""
-    
+
     def _format_bytes(self, size_bytes: int) -> str:
         for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
             if size_bytes < 1024.0:
@@ -24,10 +24,10 @@ class HTMLReportGenerator:
             case RiskLevel.HIGH: return "#dc3545"
             case _: return "#6c757d"
 
-    def generate(self, result: ScanResult, plan: Optional[CleanupPlan] = None) -> str:
+    def generate(self, result: ScanResult, plan: CleanupPlan | None = None) -> str:
         summary = result.report.summary
         total_freed_est = plan.estimated_reclaimable_bytes if plan else summary.reclaimable_size_bytes
-        
+
         # Build Findings HTML
         findings_html = "<ul>"
         for item in result.report.items:
@@ -42,7 +42,7 @@ class HTMLReportGenerator:
                 </li>
             """
         findings_html += "</ul>"
-        
+
         # Build Plan HTML
         plan_html = ""
         if plan:

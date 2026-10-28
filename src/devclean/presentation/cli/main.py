@@ -1,36 +1,37 @@
-import typer
-import logging
 import json
 import platform
 from pathlib import Path
 from typing import Optional
 
-from devclean.domain.entities.scan_context import ScanContext, ScanSettings
-from devclean.domain.entities.cleanup_policy import ConservativePolicy, BalancedPolicy, AggressivePolicy
-from devclean.domain.enums.cleanup import CleanupMode
-from devclean.domain.enums.platform import Platform
-from devclean.infrastructure.system.services import DefaultPlatformServices
-from devclean.application.use_cases.scan import ScanUseCase
-from devclean.application.events.event_bus import EventBus
-from devclean.application.analyzers.registry import AnalyzerRegistry
+import typer
+
 from devclean.application.analyzers.pipeline import AnalyzerPipeline
-from devclean.application.cleanup.recommendation_engine import RecommendationEngine
+from devclean.application.analyzers.registry import AnalyzerRegistry
 from devclean.application.cleanup.planner import CleanupPlanner
+from devclean.application.cleanup.recommendation_engine import RecommendationEngine
+from devclean.application.events.event_bus import EventBus
+from devclean.application.use_cases.scan import ScanUseCase
+from devclean.domain.entities.cleanup_policy import AggressivePolicy, BalancedPolicy, ConservativePolicy
+from devclean.domain.entities.scan_context import ScanContext, ScanSettings
+from devclean.domain.enums.cleanup import CleanupMode
+from devclean.infrastructure.chrome.analyzer import ChromeAnalyzer
 from devclean.infrastructure.cleanup.executor import CleanupExecutor
-from devclean.infrastructure.logging.audit_logger import ExecutionHistoryLogger
 from devclean.infrastructure.config.settings import Settings
+from devclean.infrastructure.docker.analyzer import DockerAnalyzer
+from devclean.infrastructure.node.analyzer import NodeAnalyzer
 
 # Analyzers (fallback for direct registration if needed, but registry handles loading via entry points now)
 from devclean.infrastructure.python.analyzer import PythonAnalyzer
-from devclean.infrastructure.chrome.analyzer import ChromeAnalyzer
-from devclean.infrastructure.docker.analyzer import DockerAnalyzer
+from devclean.infrastructure.system.platform import detect_platform
+from devclean.infrastructure.system.platform import is_admin as check_is_admin
+from devclean.infrastructure.system.services import DefaultPlatformServices
 from devclean.infrastructure.wsl.analyzer import WSLAnalyzer
+from devclean.presentation.cli.exit_codes import ExitCode
+from devclean.presentation.cli.html_report import HTMLReportGenerator
 
 # CLI specifics
 from devclean.presentation.cli.presenter import ConsolePresenter
 from devclean.presentation.cli.progress import ProgressSubscriber
-from devclean.presentation.cli.html_report import HTMLReportGenerator
-from devclean.presentation.cli.exit_codes import ExitCode
 from devclean.presentation.formatters.json_encoder import DevCleanJSONEncoder
 
 app = typer.Typer(help="DevClean: Intelligent Storage Auditor")
@@ -49,7 +50,8 @@ def _build_pipeline(event_bus: EventBus) -> AnalyzerRegistry:
     registry.register(ChromeAnalyzer())
     registry.register(DockerAnalyzer())
     registry.register(WSLAnalyzer())
-    
+    registry.register(NodeAnalyzer())
+
     # Load plugins via entry points
     registry.load_plugins()
     registry.freeze()
@@ -66,7 +68,7 @@ def _handle_json_output(data, json_fmt: bool, ndjson_fmt: bool):
     if ndjson_fmt:
         metadata = {"schema_version": "1.0", "engine_version": "1.0.0"}
         print(json.dumps(metadata))
-        
+
         if "summary" in data:
             print(json.dumps({"summary": data["summary"]}, cls=DevCleanJSONEncoder))
         if "items" in data:
@@ -88,20 +90,20 @@ def scan(
     try:
         event_bus = EventBus()
         progress = ProgressSubscriber()
-        
+
         if not (json_fmt or ndjson_fmt):
             event_bus.subscribe_all(progress.handle)
 
         registry = _build_pipeline(event_bus)
         pipeline = AnalyzerPipeline(registry, event_bus)
         use_case = ScanUseCase(pipeline)
-        
+
         exclude_paths = tuple(Path(e) for e in settings.scan.exclude)
         scan_settings = ScanSettings(exclude_patterns=exclude_paths)
         context = ScanContext(
             root_paths=(path,),
             settings=scan_settings,
-            platform=Platform.WINDOWS,
+            platform=detect_platform(),
             services=DefaultPlatformServices(),
             cancelled=lambda: False
         )
@@ -113,9 +115,9 @@ def scan(
             with progress.run():
                 result = use_case.execute(context)
             presenter.show_scan_summary(result.report)
-            
+
         raise typer.Exit(code=ExitCode.SUCCESS)
-        
+
     except typer.Exit:
         raise
     except Exception as e:
@@ -137,20 +139,20 @@ def cleanup(
         policy_name = policy_name or settings.cleanup.policy
         event_bus = EventBus()
         progress = ProgressSubscriber()
-        
+
         if not (json_fmt or ndjson_fmt):
             event_bus.subscribe_all(progress.handle)
 
         registry = _build_pipeline(event_bus)
         pipeline = AnalyzerPipeline(registry, event_bus)
         use_case = ScanUseCase(pipeline)
-        
+
         exclude_paths = tuple(Path(e) for e in settings.scan.exclude)
         scan_settings = ScanSettings(exclude_patterns=exclude_paths)
         context = ScanContext(
             root_paths=(path,),
             settings=scan_settings,
-            platform=Platform.WINDOWS,
+            platform=detect_platform(),
             services=DefaultPlatformServices(),
             cancelled=lambda: False
         )
@@ -160,18 +162,18 @@ def cleanup(
         else:
             with progress.run():
                 result = use_case.execute(context)
-            
+
         engine = RecommendationEngine()
         decisions = engine.generate_recommendations(result.report)
-        
+
         match policy_name.lower():
             case "conservative": policy = ConservativePolicy
             case "aggressive": policy = AggressivePolicy
             case _: policy = BalancedPolicy
-            
+
         planner = CleanupPlanner()
         plan = planner.create_plan(decisions, policy)
-        
+
         if json_fmt or ndjson_fmt:
             actions_data = [a.decision for a in plan.actions]
             _handle_json_output({
@@ -182,36 +184,34 @@ def cleanup(
             if preview and plan.actions:
                 raise typer.Exit(code=ExitCode.CLEANUP_ACTIONS_AVAILABLE)
             raise typer.Exit(code=ExitCode.SUCCESS)
-            
+
         presenter.show_cleanup_preview(plan)
-        
+
         if preview:
             if plan.actions:
                 raise typer.Exit(code=ExitCode.CLEANUP_ACTIONS_AVAILABLE)
             raise typer.Exit(code=ExitCode.SUCCESS)
-            
+
         selected_actions = presenter.prompt_interactive_selection(plan.actions)
         if not selected_actions:
             raise typer.Exit(code=ExitCode.SUCCESS)
-            
+
         if not presenter.prompt_confirmation(plan, selected_actions):
             raise typer.Exit(code=ExitCode.SUCCESS)
-            
+
         executor = CleanupExecutor(allowed_roots=(path,))
-        from devclean.domain.entities.cleanup_plan import CleanupPlan
         import uuid
+
+        from devclean.domain.entities.cleanup_plan import CleanupPlan
         filtered_plan = CleanupPlan(
             id=uuid.uuid4(),
             actions=tuple(selected_actions),
             estimated_reclaimable_bytes=sum(a.decision.item.size_bytes for a in selected_actions),
             risk_summary=plan.risk_summary
         )
-        
-        exec_report = executor.execute(filtered_plan, mode=CleanupMode.EXECUTE)
-        
-        logger = ExecutionHistoryLogger()
-        logger.log_execution(filtered_plan, exec_report, CleanupMode.EXECUTE, policy_name)
-        
+
+        exec_report = executor.execute(filtered_plan, mode=CleanupMode.EXECUTE, policy_name=policy_name)
+
         presenter.show_execution_results(
             success_count=exec_report.succeeded,
             failure_count=exec_report.failed,
@@ -256,39 +256,40 @@ def report(
         registry = _build_pipeline(event_bus)
         pipeline = AnalyzerPipeline(registry, event_bus)
         use_case = ScanUseCase(pipeline)
-        
+
         exclude_paths = tuple(Path(e) for e in settings.scan.exclude)
         scan_settings = ScanSettings(exclude_patterns=exclude_paths)
         context = ScanContext(
             root_paths=(path,),
             settings=scan_settings,
-            platform=Platform.WINDOWS,
+            platform=detect_platform(),
             services=DefaultPlatformServices(),
             cancelled=lambda: False
         )
 
         with progress.run():
             result = use_case.execute(context)
-            
+
         engine = RecommendationEngine()
         decisions = engine.generate_recommendations(result.report)
         planner = CleanupPlanner()
         plan = planner.create_plan(decisions, BalancedPolicy)
-        
+
         if html:
             generator = HTMLReportGenerator()
             html_content = generator.generate(result, plan)
             out_path = Path(html)
             out_path.write_text(html_content, encoding="utf-8")
             presenter.console.print(f"[bold green]HTML Report generated at {out_path.absolute()}[/bold green]")
-            
+
         if json_out:
             out_path = Path(json_out)
+            from datetime import datetime, timezone
             data = {
                 "schema_version": "1.0",
                 "engine_version": "1.0.0",
-                "generated_at": result.report.summary.total_size_bytes, # simplistic mapping
-                "scan_id": str(result.report.items[0].id) if result.report.items else "none",
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "scan_id": str(result.report.id),
                 "summary": result.report.summary,
                 "items": result.report.items
             }
@@ -313,29 +314,135 @@ def history(
             if not json_fmt:
                 presenter.console.print("No history found.")
             raise typer.Exit(code=ExitCode.SUCCESS)
-            
+
         entries = []
         parsed = []
         for log_file in sorted(log_dir.glob("*.json"), reverse=True):
             content = log_file.read_text(encoding="utf-8")
             entries.append(content)
             parsed.append(json.loads(content))
-            
+
         if json_fmt:
             print(json.dumps(parsed, indent=2))
         else:
             presenter.show_history(entries)
-            
+
         raise typer.Exit(code=ExitCode.SUCCESS)
     except typer.Exit:
         raise
-    except Exception as e:
+    except Exception:
         raise typer.Exit(code=ExitCode.EXECUTION_FAILURE)
+
+
+@app.command()
+def undo(
+    all: bool = typer.Option(False, "--all", help="Undo all recorded cleanups, not just the last"),
+):
+    """Undo the last cleanup by restoring files from the trash folder."""
+    import shutil
+
+    from devclean.infrastructure.cleanup.operation_executors import TRASH_ROOT
+
+    log_dir = Path.home() / ".devclean" / "history"
+    
+    if not log_dir.exists():
+        presenter.console.print("[yellow]No cleanup history found. Nothing to undo.[/yellow]")
+        raise typer.Exit(code=ExitCode.SUCCESS)
+
+    log_files = sorted(log_dir.glob("*.json"), reverse=True)
+
+    if not log_files:
+        presenter.console.print("[yellow]No cleanup history found. Nothing to undo.[/yellow]")
+        raise typer.Exit(code=ExitCode.SUCCESS)
+
+    if all:
+        logs_to_undo = log_files
+    else:
+        logs_to_undo = log_files[:1]
+
+    total_restored = 0
+    total_failed = 0
+
+    for log_file in logs_to_undo:
+        try:
+            data = json.loads(log_file.read_text(encoding="utf-8"))
+            rollback_info = data.get("rollback", {})
+            trash_entries = rollback_info.get("trash_entries", [])
+
+            if not trash_entries:
+                presenter.console.print(f"[yellow]No rollback data in {log_file.name}[/yellow]")
+                continue
+
+            presenter.console.print(f"\n[bold]Undoing: {log_file.name}[/bold]")
+            presenter.console.print(f"  Policy: {data.get('policy', 'unknown')}")
+            presenter.console.print(f"  Mode: {data.get('mode', 'unknown')}")
+
+            for entry in trash_entries:
+                trash_path = Path(entry["trash_path"])
+                original_path = Path(entry["original_path"])
+
+                if not trash_path.exists():
+                    presenter.console.print(f"  [red]Skip[/red] {original_path} (trash file missing)")
+                    total_failed += 1
+                    continue
+
+                original_path.parent.mkdir(parents=True, exist_ok=True)
+
+                try:
+                    shutil.move(str(trash_path), str(original_path))
+                    presenter.console.print(f"  [green]Restored[/green] {original_path}")
+                    total_restored += 1
+                except Exception as e:
+                    presenter.console.print(f"  [red]Failed[/red] {original_path}: {e}")
+                    total_failed += 1
+
+        except (json.JSONDecodeError, KeyError) as e:
+            presenter.console.print(f"[red]Error reading {log_file.name}: {e}[/red]")
+            total_failed += 1
+
+    presenter.console.print(f"\n[bold]Undo complete:[/bold] {total_restored} restored, {total_failed} failed")
+    raise typer.Exit(code=ExitCode.SUCCESS if total_failed == 0 else ExitCode.EXECUTION_FAILURE)
+
 
 @app.command()
 def explain(category: str):
     """Explain the provenance, risk, and rollback strategy for a cleanup category."""
     presenter.show_explanation(category)
+    raise typer.Exit(code=ExitCode.SUCCESS)
+
+
+@app.command()
+def config_init(
+    force: bool = typer.Option(False, "--force", help="Overwrite existing config file"),
+):
+    """Generate a default configuration file at ~/.devclean/config.toml."""
+    config_path = Path.home() / ".devclean" / "config.toml"
+
+    if config_path.exists() and not force:
+        presenter.console.print(f"[yellow]Config already exists at {config_path}. Use --force to overwrite.[/yellow]")
+        raise typer.Exit(code=ExitCode.SUCCESS)
+
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+
+    default_config = """# DevClean Configuration
+# Edit this file to customize scan and cleanup behavior.
+
+[scan]
+# Paths to exclude from scanning (comma-separated)
+exclude = [".git", "node_modules", "Library", "Caches"]
+
+[cleanup]
+# Default policy: conservative, balanced, or aggressive
+policy = "balanced"
+
+[reports]
+# Default report format: html or json
+default_format = "html"
+"""
+
+    config_path.write_text(default_config, encoding="utf-8")
+    presenter.console.print(f"[bold green]Config generated at {config_path.absolute()}[/bold green]")
+    presenter.console.print("Edit this file to customize scan exclusions, cleanup policy, and report format.")
     raise typer.Exit(code=ExitCode.SUCCESS)
 
 @app.command()
@@ -349,7 +456,7 @@ def version(verbose: bool = typer.Option(False, "--verbose", help="Show diagnost
         registry.load_plugins()
         plugins = [a.metadata.name for a in registry.get_all()]
         failed = registry.get_failed_plugins()
-        
+
         info = {
             "Version": ver_str,
             "Python": platform.python_version(),
@@ -369,31 +476,31 @@ def diff(before: Path = typer.Argument(..., help="Path to 'before' JSON report")
     try:
         b_data = json.loads(before.read_text(encoding="utf-8"))
         a_data = json.loads(after.read_text(encoding="utf-8"))
-        
+
         differ = ReportDiffer()
         result = differ.diff(b_data, a_data)
-        
+
         from rich.table import Table
-        
+
         def format_size(size: int) -> str:
             for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
                 if size < 1024:
                     return f"{size:.2f} {unit}"
                 size /= 1024
             return f"{size:.2f} PB"
-        
+
         table = Table(title="Report Diff Summary")
         table.add_column("Metric")
         table.add_column("Value", justify="right")
-        
+
         table.add_row("Total Reclaimed Space", f"[bold green]{format_size(result.reclaimed_bytes)}[/bold green]")
         table.add_row("Removed Findings", f"{result.removed_count} ({format_size(result.removed_bytes)})")
         table.add_row("New Findings", f"{result.new_count} ({format_size(result.new_bytes)})")
         table.add_row("Size Increased", str(result.changed_increased_count))
         table.add_row("Size Decreased", str(result.changed_decreased_count))
-        
+
         presenter.console.print(table)
-        
+
         if result.categories:
             cat_table = Table(title="Reclaimed by Category")
             cat_table.add_column("Category")
@@ -401,7 +508,7 @@ def diff(before: Path = typer.Argument(..., help="Path to 'before' JSON report")
             for cat, b in sorted(result.categories.items(), key=lambda x: x[1], reverse=True):
                 cat_table.add_row(cat, format_size(b))
             presenter.console.print(cat_table)
-            
+
         raise typer.Exit(code=ExitCode.SUCCESS)
     except typer.Exit:
         raise
@@ -412,42 +519,38 @@ def diff(before: Path = typer.Argument(..., help="Path to 'before' JSON report")
 @app.command()
 def doctor():
     """Run diagnostics to verify system health, permissions, and plugin integrity."""
-    from rich.table import Table
     import os
-    
+
+    from rich.table import Table
+
     registry = AnalyzerRegistry()
     registry.load_plugins()
     failed = registry.get_failed_plugins()
-    
+
     log_dir = Path.home() / ".devclean" / "history"
     log_writable = os.access(log_dir, os.W_OK) if log_dir.exists() else os.access(log_dir.parent, os.W_OK)
-    
-    # Simple admin check (windows)
-    import ctypes
-    try:
-        is_admin = os.getuid() == 0
-    except AttributeError:
-        is_admin = ctypes.windll.shell32.IsUserAnAdmin() != 0
-        
+
+    admin_status = check_is_admin()
+
     table = Table(title="DevClean Diagnostics")
     table.add_column("Category", style="cyan")
     table.add_column("Check", style="magenta")
     table.add_column("Status", justify="right")
-    
+
     table.add_row("Environment", "Python Version", platform.python_version())
     table.add_row("Environment", "Config Loaded", str(settings.config_path) if settings.config_path else "[yellow]Defaults Only[/yellow]")
     table.add_row("Permissions", "History Writable", "[green]Yes[/green]" if log_writable else "[red]No[/red]")
-    table.add_row("Permissions", "Administrator", "[green]Yes[/green]" if is_admin else "[yellow]No[/yellow]")
+    table.add_row("Permissions", "Administrator", "[green]Yes[/green]" if admin_status else "[yellow]No[/yellow]")
     table.add_row("Plugins", "Built-in Loaded", "4")
     table.add_row("Plugins", "External Loaded", str(len(registry.get_all()) - 4))
     table.add_row("Plugins", "Failed Plugins", f"[red]{len(failed)}[/red]" if failed else "[green]0[/green]")
-    
+
     presenter.console.print(table)
     if failed:
         presenter.console.print("\n[bold red]Failed Plugins:[/bold red]")
         for p, err in failed.items():
             presenter.console.print(f"  {p}: {err}")
-            
+
     raise typer.Exit(code=ExitCode.SUCCESS)
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 from enum import Enum
 
+
 class RollbackStrategy(Enum):
     REGENERATES_AUTOMATICALLY = "regenerates_automatically"
     REQUIRES_REDOWNLOAD = "requires_redownload"

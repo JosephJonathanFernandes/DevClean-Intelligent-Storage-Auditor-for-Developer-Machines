@@ -1,16 +1,14 @@
-from typing import Iterable
-from pathlib import Path
-import time
 import re
+import time
+from collections.abc import Iterable
+from pathlib import Path
 
-from devclean.domain.services.detector import Detector
-from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.entities.audit_item import AuditItem
-
+from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.enums.category import Category
-from devclean.domain.enums.risk_level import RiskLevel
 from devclean.domain.enums.confidence_level import ConfidenceLevel
-
+from devclean.domain.enums.risk_level import RiskLevel
+from devclean.domain.services.detector import Detector
 from devclean.infrastructure.filesystem.size import calculate_directory_size
 
 
@@ -22,30 +20,30 @@ class VirtualEnvDetector(Detector):
     def detect(self, context: ScanContext) -> Iterable[AuditItem]:
         # Typical venv folder names
         venv_names = {"venv", ".venv", "env", ".env"}
-        
+
         # Scan through all root_paths
         for root in context.root_paths:
             if context.cancelled():
                 break
-                
+
             yield from self._scan_directory(root, venv_names, context)
 
     def _scan_directory(self, path: Path, venv_names: set[str], context: ScanContext) -> Iterable[AuditItem]:
         if not path.exists() or not path.is_dir():
             return
-            
+
         stack = [path]
-        
+
         while stack:
             if context.cancelled():
                 break
-                
+
             current = stack.pop()
             try:
                 for item in current.iterdir():
                     if context.cancelled():
                         break
-                        
+
                     if item.is_dir() and not item.is_symlink():
                         # Check if this is a venv
                         if item.name in venv_names and (item / "pyvenv.cfg").exists():
@@ -59,7 +57,7 @@ class VirtualEnvDetector(Detector):
 
     def _analyze_venv(self, venv_path: Path, context: ScanContext) -> AuditItem:
         size = calculate_directory_size(venv_path, context.cancelled)
-        
+
         # Heuristic 1: Check if pyvenv.cfg points to a valid base interpreter
         cfg_path = venv_path / "pyvenv.cfg"
         base_executable_missing = False
@@ -74,7 +72,7 @@ class VirtualEnvDetector(Detector):
                         base_executable_missing = True
             except Exception:
                 pass
-                
+
         # Heuristic 2: Check modification time
         # If older than 180 days
         is_old = False
@@ -88,7 +86,7 @@ class VirtualEnvDetector(Detector):
         confidence = ConfidenceLevel.HEURISTIC
         explanation = "Python virtual environment."
         safety = "Recreating a virtual environment requires reinstalling all packages from requirements.txt."
-        
+
         if base_executable_missing:
             confidence = ConfidenceLevel.VERIFIED
             explanation = "Appears orphaned because the referenced base interpreter no longer exists."

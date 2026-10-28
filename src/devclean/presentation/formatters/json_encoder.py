@@ -1,8 +1,9 @@
 import json
-from uuid import UUID
-from pathlib import Path
+from dataclasses import asdict, is_dataclass
 from enum import Enum
-from dataclasses import is_dataclass, asdict
+from pathlib import Path
+from uuid import UUID
+
 
 class DevCleanJSONEncoder(json.JSONEncoder):
     """Encodes DevClean domain entities to JSON securely."""

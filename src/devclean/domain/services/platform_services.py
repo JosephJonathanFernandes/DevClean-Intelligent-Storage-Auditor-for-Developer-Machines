@@ -1,6 +1,8 @@
-from typing import Protocol, Mapping
-from pathlib import Path
+from collections.abc import Mapping
 from datetime import datetime
+from pathlib import Path
+from typing import Protocol
+
 
 class PathResolver(Protocol):
     """Abstracts platform-specific path resolution."""
@@ -16,7 +18,7 @@ class PathResolver(Protocol):
     def program_files_x86(self) -> Path | None: ...
     @property
     def windows_apps(self) -> Path | None: ...
-    
+
     def expand_env_vars(self, path: str) -> Path: ...
 
 class FilesystemService(Protocol):
@@ -44,12 +46,12 @@ class PlatformServices(Protocol):
     """
     @property
     def paths(self) -> PathResolver: ...
-    
+
     @property
     def fs(self) -> FilesystemService: ...
-    
+
     @property
     def clock(self) -> ClockService: ...
-    
+
     @property
     def env(self) -> EnvironmentService: ...

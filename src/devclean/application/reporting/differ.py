@@ -1,5 +1,6 @@
 from dataclasses import dataclass
-from typing import Any, Dict
+from typing import Any
+
 
 @dataclass
 class DiffResult:
@@ -10,22 +11,22 @@ class DiffResult:
     new_bytes: int
     changed_increased_count: int
     changed_decreased_count: int
-    categories: Dict[str, int]
+    categories: dict[str, int]
 
 class ReportDiffer:
-    def diff(self, before: Dict[str, Any], after: Dict[str, Any]) -> DiffResult:
+    def diff(self, before: dict[str, Any], after: dict[str, Any]) -> DiffResult:
         schema_b = before.get("schema_version")
         schema_a = after.get("schema_version")
-        
+
         if schema_b != schema_a:
             raise ValueError(f"Schema mismatch: before={schema_b}, after={schema_a}")
-            
+
         if not schema_b:
             raise ValueError("Invalid report: missing schema_version")
 
         items_b = {item["id"]: item for item in before.get("items", [])}
         items_a = {item["id"]: item for item in after.get("items", [])}
-        
+
         reclaimed_bytes = 0
         removed_count = 0
         removed_bytes = 0
@@ -33,8 +34,8 @@ class ReportDiffer:
         new_bytes = 0
         changed_increased = 0
         changed_decreased = 0
-        categories: Dict[str, int] = {}
-        
+        categories: dict[str, int] = {}
+
         # Check removed and changed
         for uid, item_b in items_b.items():
             if uid not in items_a:
@@ -59,7 +60,7 @@ class ReportDiffer:
             if uid not in items_b:
                 new_count += 1
                 new_bytes += item_a["size_bytes"]
-                
+
         return DiffResult(
             reclaimed_bytes=reclaimed_bytes,
             removed_count=removed_count,
