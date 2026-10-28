@@ -49,8 +49,8 @@ class VirtualEnvDetector(Detector):
                         if item.name in venv_names and (item / "pyvenv.cfg").exists():
                             yield self._analyze_venv(item, context)
                         else:
-                            # Avoid diving into node_modules or large hidden folders to save time
-                            if item.name not in {"node_modules", ".git"}:
+                            # Avoid diving into excluded directories to save time
+                            if not context.settings.is_excluded_dir(item):
                                 stack.append(item)
             except (PermissionError, FileNotFoundError):
                 continue

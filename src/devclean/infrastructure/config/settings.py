@@ -8,6 +8,7 @@ import tomllib
 @dataclass
 class ScanSettings:
     exclude: list[str] = field(default_factory=list)
+    exclude_globs: list[str] = field(default_factory=list)
 
 @dataclass
 class CleanupSettings:
@@ -50,6 +51,7 @@ class Settings:
 
                 if "scan" in data:
                     settings.scan.exclude = data["scan"].get("exclude", settings.scan.exclude)
+                    settings.scan.exclude_globs = data["scan"].get("exclude_globs", settings.scan.exclude_globs)
                 if "cleanup" in data:
                     settings.cleanup.policy = data["cleanup"].get("policy", settings.cleanup.policy)
                 if "reports" in data:
@@ -63,6 +65,11 @@ class Settings:
         if env_exclude is not None:
             # e.g. "node_modules,.git"
             settings.scan.exclude = [x.strip() for x in env_exclude.split(",") if x.strip()]
+
+        env_exclude_globs = os.getenv("DEVCLEAN_EXCLUDE_GLOBS")
+        if env_exclude_globs is not None:
+            # e.g. "*.log,*.tmp,temp/*"
+            settings.scan.exclude_globs = [x.strip() for x in env_exclude_globs.split(",") if x.strip()]
 
         env_policy = os.getenv("DEVCLEAN_POLICY")
         if env_policy:

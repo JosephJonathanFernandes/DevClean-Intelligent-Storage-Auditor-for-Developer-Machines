@@ -29,4 +29,13 @@ class Category(Enum):
     PROJECT_DEPENDENCY = "project_dependency"
     BUILD_ARTIFACT = "build_artifact"
 
+    # Duplicate file detection
+    DUPLICATE_FILE = "duplicate_file"
+
+    # Additional language / toolchain caches
+    GO_MODULE_CACHE = "go_module_cache"
+    RUST_CARGO_CACHE = "rust_cargo_cache"
+    DOTNET_NUGET_CACHE = "dotnet_nuget_cache"
+    JETBRAINS_CACHE = "jetbrains_cache"
+
     UNKNOWN = "unknown"

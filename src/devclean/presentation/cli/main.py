@@ -18,7 +18,9 @@ from devclean.infrastructure.chrome.analyzer import ChromeAnalyzer
 from devclean.infrastructure.cleanup.executor import CleanupExecutor
 from devclean.infrastructure.config.settings import Settings
 from devclean.infrastructure.docker.analyzer import DockerAnalyzer
+from devclean.infrastructure.duplicate.analyzer import DuplicateAnalyzer
 from devclean.infrastructure.node.analyzer import NodeAnalyzer
+from devclean.infrastructure.toolchain.analyzer import ToolchainAnalyzer
 
 # Analyzers (fallback for direct registration if needed, but registry handles loading via entry points now)
 from devclean.infrastructure.python.analyzer import PythonAnalyzer
@@ -51,6 +53,8 @@ def _build_pipeline(event_bus: EventBus) -> AnalyzerRegistry:
     registry.register(DockerAnalyzer())
     registry.register(WSLAnalyzer())
     registry.register(NodeAnalyzer())
+    registry.register(DuplicateAnalyzer())
+    registry.register(ToolchainAnalyzer())
 
     # Load plugins via entry points
     registry.load_plugins()
@@ -99,7 +103,11 @@ def scan(
         use_case = ScanUseCase(pipeline)
 
         exclude_paths = tuple(Path(e) for e in settings.scan.exclude)
-        scan_settings = ScanSettings(exclude_patterns=exclude_paths)
+        exclude_globs = tuple(settings.scan.exclude_globs)
+        scan_settings = ScanSettings(
+            exclude_patterns=exclude_paths,
+            exclude_globs=exclude_globs,
+        )
         context = ScanContext(
             root_paths=(path,),
             settings=scan_settings,
@@ -148,7 +156,11 @@ def cleanup(
         use_case = ScanUseCase(pipeline)
 
         exclude_paths = tuple(Path(e) for e in settings.scan.exclude)
-        scan_settings = ScanSettings(exclude_patterns=exclude_paths)
+        exclude_globs = tuple(settings.scan.exclude_globs)
+        scan_settings = ScanSettings(
+            exclude_patterns=exclude_paths,
+            exclude_globs=exclude_globs,
+        )
         context = ScanContext(
             root_paths=(path,),
             settings=scan_settings,
@@ -258,7 +270,11 @@ def report(
         use_case = ScanUseCase(pipeline)
 
         exclude_paths = tuple(Path(e) for e in settings.scan.exclude)
-        scan_settings = ScanSettings(exclude_patterns=exclude_paths)
+        exclude_globs = tuple(settings.scan.exclude_globs)
+        scan_settings = ScanSettings(
+            exclude_patterns=exclude_paths,
+            exclude_globs=exclude_globs,
+        )
         context = ScanContext(
             root_paths=(path,),
             settings=scan_settings,
@@ -552,6 +568,103 @@ def doctor():
             presenter.console.print(f"  {p}: {err}")
 
     raise typer.Exit(code=ExitCode.SUCCESS)
+
+
+@app.command()
+def watch(
+    interval: int = typer.Option(60, "--interval", "-i", help="Rescan interval in seconds"),
+    path: Path = typer.Argument(Path.home(), help="The root path to watch"),
+):
+    """Watch mode: periodically re-scan and report changes in reclaimable space."""
+    import time
+    import signal
+    import sys
+
+    from devclean.application.analyzers.pipeline import AnalyzerPipeline
+    from devclean.application.analyzers.registry import AnalyzerRegistry
+    from devclean.application.events.event_bus import EventBus
+    from devclean.application.use_cases.scan import ScanUseCase
+    from devclean.domain.entities.scan_context import ScanContext, ScanSettings
+    from devclean.infrastructure.system.platform import detect_platform
+    from devclean.infrastructure.system.services import DefaultPlatformServices
+
+    registry = _build_pipeline(EventBus())
+    pipeline = AnalyzerPipeline(registry, EventBus())
+    use_case = ScanUseCase(pipeline)
+
+    exclude_paths = tuple(Path(e) for e in settings.scan.exclude)
+    exclude_globs = tuple(settings.scan.exclude_globs)
+    scan_settings = ScanSettings(
+        exclude_patterns=exclude_paths,
+        exclude_globs=exclude_globs,
+    )
+
+    running = True
+
+    def signal_handler(signum, frame):
+        nonlocal running
+        running = False
+        presenter.console.print("\n[yellow]Watch mode stopped.[/yellow]")
+
+    signal.signal(signal.SIGINT, signal_handler)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, signal_handler)
+
+    presenter.console.print(f"[bold]Watch mode active[/bold] - scanning {path} every {interval}s")
+    presenter.console.print("Press Ctrl+C to stop\n")
+
+    previous_summary = None
+    scan_count = 0
+
+    while running:
+        scan_count += 1
+        context = ScanContext(
+            root_paths=(path,),
+            settings=scan_settings,
+            platform=detect_platform(),
+            services=DefaultPlatformServices(),
+            cancelled=lambda: False,
+        )
+
+        try:
+            result = use_case.execute(context)
+            summary = result.report.summary
+
+            if previous_summary is None:
+                presenter.console.print(
+                    f"[scan #{scan_count}] Items: {summary.total_items} | "
+                    f"Total: {presenter._format_bytes(summary.total_size_bytes)} | "
+                    f"Reclaimable: [cyan]{presenter._format_bytes(summary.reclaimable_size_bytes)}[/cyan]"
+                )
+            else:
+                items_delta = summary.total_items - previous_summary.total_items
+                size_delta = summary.total_size_bytes - previous_summary.total_size_bytes
+                reclaim_delta = summary.reclaimable_size_bytes - previous_summary.reclaimable_size_bytes
+
+                items_str = f"{items_delta:+d}" if items_delta != 0 else "0"
+                size_str = presenter._format_bytes(abs(size_delta))
+                size_prefix = "+" if size_delta > 0 else ("-" if size_delta < 0 else "")
+                reclaim_str = f"{reclaim_delta:+d}" if reclaim_delta != 0 else "0"
+
+                presenter.console.print(
+                    f"[scan #{scan_count}] Items: {summary.total_items} ({items_str}) | "
+                    f"Total: {presenter._format_bytes(summary.total_size_bytes)} ({size_prefix}{size_str}) | "
+                    f"Reclaimable: [cyan]{presenter._format_bytes(summary.reclaimable_size_bytes)}[/cyan] ({reclaim_str})"
+                )
+
+            previous_summary = summary
+
+        except Exception as e:
+            presenter.console.print(f"[bold red]Scan error: {e}[/bold red]")
+
+        # Sleep in small increments so Ctrl+C is responsive
+        slept = 0
+        while slept < interval and running:
+            time.sleep(min(1, interval - slept))
+            slept += min(1, interval - slept)
+
+    raise typer.Exit(code=ExitCode.SUCCESS)
+
 
 if __name__ == "__main__":
     app()

@@ -324,6 +324,92 @@ class YarnCacheRule(BaseRecommendationRule):
             files_affected=(item.path,)
         )
 
+
+class DuplicateFileRule(BaseRecommendationRule):
+    def applies(self, item: AuditItem) -> bool:
+        return item.category == Category.DUPLICATE_FILE
+
+    def recommend(self, item: AuditItem) -> Recommendation:
+        original = item.metadata.get("original_path", "unknown")
+        return Recommendation(
+            title=f"Remove duplicate file: {item.path.name}",
+            explanation=(
+                f"Identical content already exists at {original}. "
+                "This copy can be safely deleted."
+            ),
+            safety_reason="Original file is preserved; only the duplicate is removed.",
+            rollback=RollbackStrategy.NO_ROLLBACK_AVAILABLE,
+            operation=CleanupOperation.DELETE_FILE,
+            files_affected=(item.path,)
+        )
+
+
+class GoModuleCacheRule(BaseRecommendationRule):
+    def applies(self, item: AuditItem) -> bool:
+        return item.category == Category.GO_MODULE_CACHE
+
+    def recommend(self, item: AuditItem) -> Recommendation:
+        return Recommendation(
+            title="Clear Go module cache",
+            explanation="Go caches downloaded modules and build artifacts here.",
+            safety_reason="Cache will regenerate on next `go build` / `go mod download`.",
+            rollback=RollbackStrategy.REGENERATES_AUTOMATICALLY,
+            operation=CleanupOperation.DELETE_DIRECTORY,
+            command="go clean -modcache",
+            rollback_notes="Run `go mod download` to restore modules.",
+            files_affected=(item.path,)
+        )
+
+
+class RustCargoCacheRule(BaseRecommendationRule):
+    def applies(self, item: AuditItem) -> bool:
+        return item.category == Category.RUST_CARGO_CACHE
+
+    def recommend(self, item: AuditItem) -> Recommendation:
+        return Recommendation(
+            title=f"Clear Rust cargo cache: {item.path.name}",
+            explanation="Cargo caches downloaded crates and git checkouts here.",
+            safety_reason="Cache will regenerate on next `cargo build`.",
+            rollback=RollbackStrategy.REGENERATES_AUTOMATICALLY,
+            operation=CleanupOperation.DELETE_DIRECTORY,
+            command="cargo cache clean",
+            rollback_notes="Run `cargo build` to restore crates.",
+            files_affected=(item.path,)
+        )
+
+
+class DotNetNuGetCacheRule(BaseRecommendationRule):
+    def applies(self, item: AuditItem) -> bool:
+        return item.category == Category.DOTNET_NUGET_CACHE
+
+    def recommend(self, item: AuditItem) -> Recommendation:
+        return Recommendation(
+            title="Clear .NET NuGet cache",
+            explanation="NuGet caches downloaded .NET packages here.",
+            safety_reason="Cache will regenerate on next `dotnet restore` / build.",
+            rollback=RollbackStrategy.REGENERATES_AUTOMATICALLY,
+            operation=CleanupOperation.DELETE_DIRECTORY,
+            command="dotnet locals clear all",
+            rollback_notes="Run `dotnet restore` to restore packages.",
+            files_affected=(item.path,)
+        )
+
+
+class JetBrainsCacheRule(BaseRecommendationRule):
+    def applies(self, item: AuditItem) -> bool:
+        return item.category == Category.JETBRAINS_CACHE
+
+    def recommend(self, item: AuditItem) -> Recommendation:
+        return Recommendation(
+            title=f"Clear JetBrains cache: {item.path.name}",
+            explanation="JetBrains IDE caches indexes and build artifacts here.",
+            safety_reason="Safe to delete; IDE will re-index on next launch.",
+            rollback=RollbackStrategy.REGENERATES_AUTOMATICALLY,
+            operation=CleanupOperation.DELETE_DIRECTORY,
+            files_affected=(item.path,)
+        )
+
+
 class DefaultRule(BaseRecommendationRule):
     def applies(self, item: AuditItem) -> bool:
         return True
@@ -353,4 +439,9 @@ ALL_RULES = [
     NPMCacheRule(),
     PNPMStoreRule(),
     YarnCacheRule(),
+    DuplicateFileRule(),
+    GoModuleCacheRule(),
+    RustCargoCacheRule(),
+    DotNetNuGetCacheRule(),
+    JetBrainsCacheRule(),
 ]

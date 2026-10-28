@@ -1,5 +1,6 @@
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from fnmatch import fnmatch
 from pathlib import Path
 
 from devclean.domain.enums.platform import Platform
@@ -12,6 +13,28 @@ class ScanSettings:
     exclude_patterns: tuple[str, ...] = ()
     include_hidden: bool = False
     follow_symlinks: bool = False
+
+    def is_excluded(self, path: Path) -> bool:
+        """Check if a path matches any exclude glob pattern."""
+        if not self.exclude_patterns:
+            return False
+        name = path.name
+        for pattern in self.exclude_patterns:
+            if fnmatch(name, pattern):
+                return True
+            # Also match against the full relative path if pattern contains separators
+            if "/" in pattern or "\\" in pattern:
+                try:
+                    rel = str(path)
+                    if fnmatch(rel, pattern):
+                        return True
+                except Exception:
+                    pass
+        return False
+
+    def is_excluded_dir(self, path: Path) -> bool:
+        """Check if a directory should be excluded (pruned from traversal)."""
+        return self.is_excluded(path)
 
 @dataclass(frozen=True)
 class ScanContext:
