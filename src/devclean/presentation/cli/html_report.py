@@ -1,4 +1,3 @@
-import platform
 from datetime import datetime
 
 from devclean.domain.entities.cleanup_plan import CleanupPlan

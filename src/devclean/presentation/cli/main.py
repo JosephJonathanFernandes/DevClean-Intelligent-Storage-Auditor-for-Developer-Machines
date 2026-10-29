@@ -1,5 +1,6 @@
 import json
 import platform
+import signal
 from pathlib import Path
 from typing import Optional
 
@@ -14,19 +15,23 @@ from devclean.application.use_cases.scan import ScanUseCase
 from devclean.domain.entities.cleanup_policy import AggressivePolicy, BalancedPolicy, ConservativePolicy
 from devclean.domain.entities.scan_context import ScanContext, ScanSettings
 from devclean.domain.enums.cleanup import CleanupMode
+from devclean.domain.services.cancellation_token import CancellationToken
 from devclean.infrastructure.chrome.analyzer import ChromeAnalyzer
 from devclean.infrastructure.cleanup.executor import CleanupExecutor
 from devclean.infrastructure.config.settings import Settings
 from devclean.infrastructure.docker.analyzer import DockerAnalyzer
 from devclean.infrastructure.duplicate.analyzer import DuplicateAnalyzer
+from devclean.infrastructure.linux.analyzer import LinuxAnalyzer
+from devclean.infrastructure.macos.analyzer import MacOSAnalyzer
 from devclean.infrastructure.node.analyzer import NodeAnalyzer
-from devclean.infrastructure.toolchain.analyzer import ToolchainAnalyzer
 
 # Analyzers (fallback for direct registration if needed, but registry handles loading via entry points now)
 from devclean.infrastructure.python.analyzer import PythonAnalyzer
 from devclean.infrastructure.system.platform import detect_platform
 from devclean.infrastructure.system.platform import is_admin as check_is_admin
 from devclean.infrastructure.system.services import DefaultPlatformServices
+from devclean.infrastructure.toolchain.analyzer import ToolchainAnalyzer
+from devclean.infrastructure.vscode.analyzer import VSCodeAnalyzer
 from devclean.infrastructure.wsl.analyzer import WSLAnalyzer
 from devclean.presentation.cli.exit_codes import ExitCode
 from devclean.presentation.cli.html_report import HTMLReportGenerator
@@ -55,6 +60,9 @@ def _build_pipeline(event_bus: EventBus) -> AnalyzerRegistry:
     registry.register(NodeAnalyzer())
     registry.register(DuplicateAnalyzer())
     registry.register(ToolchainAnalyzer())
+    registry.register(MacOSAnalyzer())
+    registry.register(LinuxAnalyzer())
+    registry.register(VSCodeAnalyzer())
 
     # Load plugins via entry points
     registry.load_plugins()
@@ -94,6 +102,14 @@ def scan(
     try:
         event_bus = EventBus()
         progress = ProgressSubscriber()
+        cancel_token = CancellationToken()
+
+        def _handle_signal(signum, frame):
+            cancel_token.cancel()
+
+        signal.signal(signal.SIGINT, _handle_signal)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, _handle_signal)
 
         if not (json_fmt or ndjson_fmt):
             event_bus.subscribe_all(progress.handle)
@@ -107,13 +123,14 @@ def scan(
         scan_settings = ScanSettings(
             exclude_patterns=exclude_paths,
             exclude_globs=exclude_globs,
+            auto_exclude_system_dirs=settings.scan.auto_exclude_system_dirs,
         )
         context = ScanContext(
             root_paths=(path,),
             settings=scan_settings,
             platform=detect_platform(),
             services=DefaultPlatformServices(),
-            cancelled=lambda: False
+            cancellation_token=cancel_token,
         )
 
         if json_fmt or ndjson_fmt:
@@ -147,6 +164,14 @@ def cleanup(
         policy_name = policy_name or settings.cleanup.policy
         event_bus = EventBus()
         progress = ProgressSubscriber()
+        cancel_token = CancellationToken()
+
+        def _handle_signal(signum, frame):
+            cancel_token.cancel()
+
+        signal.signal(signal.SIGINT, _handle_signal)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, _handle_signal)
 
         if not (json_fmt or ndjson_fmt):
             event_bus.subscribe_all(progress.handle)
@@ -160,13 +185,14 @@ def cleanup(
         scan_settings = ScanSettings(
             exclude_patterns=exclude_paths,
             exclude_globs=exclude_globs,
+            auto_exclude_system_dirs=settings.scan.auto_exclude_system_dirs,
         )
         context = ScanContext(
             root_paths=(path,),
             settings=scan_settings,
             platform=detect_platform(),
             services=DefaultPlatformServices(),
-            cancelled=lambda: False
+            cancellation_token=cancel_token,
         )
 
         if json_fmt or ndjson_fmt:
@@ -263,6 +289,15 @@ def report(
 
         event_bus = EventBus()
         progress = ProgressSubscriber()
+        cancel_token = CancellationToken()
+
+        def _handle_signal(signum, frame):
+            cancel_token.cancel()
+
+        signal.signal(signal.SIGINT, _handle_signal)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, _handle_signal)
+
         event_bus.subscribe_all(progress.handle)
 
         registry = _build_pipeline(event_bus)
@@ -274,13 +309,14 @@ def report(
         scan_settings = ScanSettings(
             exclude_patterns=exclude_paths,
             exclude_globs=exclude_globs,
+            auto_exclude_system_dirs=settings.scan.auto_exclude_system_dirs,
         )
         context = ScanContext(
             root_paths=(path,),
             settings=scan_settings,
             platform=detect_platform(),
             services=DefaultPlatformServices(),
-            cancelled=lambda: False
+            cancellation_token=cancel_token,
         )
 
         with progress.run():
@@ -357,10 +393,9 @@ def undo(
     """Undo the last cleanup by restoring files from the trash folder."""
     import shutil
 
-    from devclean.infrastructure.cleanup.operation_executors import TRASH_ROOT
 
     log_dir = Path.home() / ".devclean" / "history"
-    
+
     if not log_dir.exists():
         presenter.console.print("[yellow]No cleanup history found. Nothing to undo.[/yellow]")
         raise typer.Exit(code=ExitCode.SUCCESS)
@@ -557,8 +592,7 @@ def doctor():
     table.add_row("Environment", "Config Loaded", str(settings.config_path) if settings.config_path else "[yellow]Defaults Only[/yellow]")
     table.add_row("Permissions", "History Writable", "[green]Yes[/green]" if log_writable else "[red]No[/red]")
     table.add_row("Permissions", "Administrator", "[green]Yes[/green]" if admin_status else "[yellow]No[/yellow]")
-    table.add_row("Plugins", "Built-in Loaded", "4")
-    table.add_row("Plugins", "External Loaded", str(len(registry.get_all()) - 4))
+    table.add_row("Plugins", "Total Loaded", str(len(registry.get_all())))
     table.add_row("Plugins", "Failed Plugins", f"[red]{len(failed)}[/red]" if failed else "[green]0[/green]")
 
     presenter.console.print(table)
@@ -576,12 +610,10 @@ def watch(
     path: Path = typer.Argument(Path.home(), help="The root path to watch"),
 ):
     """Watch mode: periodically re-scan and report changes in reclaimable space."""
-    import time
     import signal
-    import sys
+    import time
 
     from devclean.application.analyzers.pipeline import AnalyzerPipeline
-    from devclean.application.analyzers.registry import AnalyzerRegistry
     from devclean.application.events.event_bus import EventBus
     from devclean.application.use_cases.scan import ScanUseCase
     from devclean.domain.entities.scan_context import ScanContext, ScanSettings

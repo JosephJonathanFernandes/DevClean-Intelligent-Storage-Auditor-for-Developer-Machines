@@ -1,15 +1,15 @@
-from typing import Iterable
+from collections.abc import Iterable
 
+from devclean.domain.entities.audit_item import AuditItem
+from devclean.domain.entities.scan_context import ScanContext
+from devclean.domain.enums.category import Category
 from devclean.domain.services.analyzer import Analyzer, AnalyzerMetadata
 from devclean.domain.services.detector import Detector
-from devclean.domain.entities.scan_context import ScanContext
-from devclean.domain.entities.audit_item import AuditItem
-from devclean.domain.enums.category import Category
 
-from .detectors.go_module_cache import GoModuleCacheDetector
-from .detectors.rust_cargo_cache import RustCargoCacheDetector
 from .detectors.dotnet_nuget_cache import DotNetNuGetCacheDetector
+from .detectors.go_module_cache import GoModuleCacheDetector
 from .detectors.jetbrains_cache import JetBrainsCacheDetector
+from .detectors.rust_cargo_cache import RustCargoCacheDetector
 
 
 class ToolchainAnalyzer(Analyzer):

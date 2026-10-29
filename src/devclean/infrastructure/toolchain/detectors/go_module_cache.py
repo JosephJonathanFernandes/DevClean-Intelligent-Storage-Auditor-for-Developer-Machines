@@ -1,14 +1,12 @@
-from typing import Iterable
+from collections.abc import Iterable
 from pathlib import Path
 
-from devclean.domain.services.detector import Detector
-from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.entities.audit_item import AuditItem
-
+from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.enums.category import Category
-from devclean.domain.enums.risk_level import RiskLevel
 from devclean.domain.enums.confidence_level import ConfidenceLevel
-from devclean.domain.enums.cleanup import RollbackStrategy, CleanupOperation
+from devclean.domain.enums.risk_level import RiskLevel
+from devclean.domain.services.detector import Detector
 from devclean.infrastructure.filesystem.size import calculate_directory_size
 
 

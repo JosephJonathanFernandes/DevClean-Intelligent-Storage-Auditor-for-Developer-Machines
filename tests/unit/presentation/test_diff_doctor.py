@@ -14,7 +14,7 @@ def test_doctor_command(snapshot):
     assert "Environment" in result.stdout
     assert "Permissions" in result.stdout
     assert "Plugins" in result.stdout
-    assert "Built-in Loaded" in result.stdout
+    assert "Total Loaded" in result.stdout
 
 def test_diff_command(tmp_path):
     before_path = tmp_path / "before.json"

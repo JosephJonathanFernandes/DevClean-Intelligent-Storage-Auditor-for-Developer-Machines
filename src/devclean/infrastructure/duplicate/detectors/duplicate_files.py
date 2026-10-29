@@ -1,18 +1,13 @@
-from typing import Iterable
-from pathlib import Path
 import hashlib
-import os
-import time
+from collections.abc import Iterable
+from pathlib import Path
 
-from devclean.domain.services.detector import Detector
-from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.entities.audit_item import AuditItem
-
+from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.enums.category import Category
-from devclean.domain.enums.risk_level import RiskLevel
 from devclean.domain.enums.confidence_level import ConfidenceLevel
-from devclean.domain.enums.cleanup import RollbackStrategy, CleanupOperation
-from devclean.infrastructure.filesystem.size import calculate_directory_size
+from devclean.domain.enums.risk_level import RiskLevel
+from devclean.domain.services.detector import Detector
 
 
 def _hash_file(path: Path, chunk_size: int = 65536) -> str | None:
@@ -60,7 +55,7 @@ class DuplicateFileDetector(Detector):
         # Now check files with the same size for content hash matches
         hash_to_paths: dict[str, list[Path]] = {}
 
-        for size, paths in size_to_paths.items():
+        for _, paths in size_to_paths.items():
             if len(paths) < 2:
                 continue
             if context.cancelled():

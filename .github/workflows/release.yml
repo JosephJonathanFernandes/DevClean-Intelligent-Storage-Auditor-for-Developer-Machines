@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags: [ "v*" ]
+
+jobs:
+  release:
+    name: Build, publish to PyPI, and create GitHub release
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
+
+    - name: Install build tools
+      run: |
+        python -m pip install --upgrade pip
+        pip install build
+
+    - name: Build package
+      run: |
+        python -m build
+
+    - name: Publish to PyPI
+      uses: pypa/gh-action-pypi-publish@release/v1
+      with:
+        user: __token__
+        password: ${{ secrets.PYPI_API_TOKEN }}
+
+    - name: Generate release notes (changelog diff)
+      run: |
+        PREVIOUS_TAG="$(git tag --sort=-version:refname --list 'v*' | grep -vx "${GITHUB_REF_NAME}" | head -n 1 || true)"
+        {
+          echo "# DevClean ${GITHUB_REF_NAME}"
+          echo ""
+          if [ -z "$PREVIOUS_TAG" ]; then
+            echo "## Changes"
+            git log --pretty=format:'- %s (%h)' "${GITHUB_REF_NAME}"
+          else
+            echo "## Changes since ${PREVIOUS_TAG}"
+            git log --pretty=format:'- %s (%h)' "${PREVIOUS_TAG}..${GITHUB_REF_NAME}"
+          fi
+        } > release_notes.md
+
+    - name: Create GitHub Release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release create "${GITHUB_REF_NAME}" \
+          --title "${GITHUB_REF_NAME}" \
+          --notes-file release_notes.md \
+          --dist-files dist/*

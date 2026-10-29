@@ -1,0 +1,32 @@
+PackageIdentifier: JosephJonathanFernandes.DevClean
+PackageName: DevClean
+Moniker: devclean-cli
+PackageVersion: 1.0.0
+Publisher: Joseph Jonathan Fernandes
+Author: Joseph Jonathan Fernandes
+ShortDescription: An intelligent storage auditor for developer machines.
+PackageUrl: https://github.com/JosephJonathanFernandes/DevClean
+PublisherUrl: https://github.com/JosephJonathanFernandes/DevClean
+License: MIT
+LicenseUrl: https://github.com/JosephJonathanFernandes/DevClean/blob/main/LICENSE
+Copyright: Copyright (c) 2026 Joseph Jonathan Fernandes
+Tags:
+  - storage
+  - cleanup
+  - disk-space
+  - developer-tools
+  - cli
+  - python
+ReleaseNotes: Initial public release of DevClean. Intelligent, filesystem-first storage auditor
+  and transactional cleanup engine for developer workstations.
+ReleaseNotesUrl: https://github.com/JosephJonathanFernandes/DevClean/releases/tag/v1.0.0
+Installers:
+  - Architecture: x64
+    InstallerType: portable
+    NestedInstallerType: portable
+    InstallerUrl: https://github.com/JosephJonathanFernandes/DevClean/releases/download/v1.0.0/devclean-1.0.0-win-x64.zip
+    InstallerSha256: REPLACE_WITH_ACTUAL_SHA256
+    Scope: machine
+    # The zip is expected to contain a self-contained `devclean` executable (or a
+    # venv with a `devclean.exe` shim) at its root. winget adds the extracted
+    # folder to PATH for portable installers.

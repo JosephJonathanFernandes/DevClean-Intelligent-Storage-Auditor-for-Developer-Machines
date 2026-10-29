@@ -1,0 +1,61 @@
+# DevClean pre-commit configuration
+#
+# Install:  pip install pre-commit && pre-commit install
+# Run all:  pre-commit run --all-files
+#
+# Standard hooks come from https://github.com/pre-commit/pre-commit-hooks.
+# Tools already installed in this environment (ruff, mypy, import-linter, pytest)
+# are wired as `repo: local` hooks using `language: system`.
+
+repos:
+  # --- Standard hooks (pre-commit-hooks) ------------------------------------
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+
+  # --- Local hooks (tools already installed) --------------------------------
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check
+        language: system
+        types: [python]
+        args: ["src/", "tests/"]
+        description: "Lint Python source with ruff."
+
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format
+        language: system
+        types: [python]
+        args: ["src/", "tests/", "--check"]
+        description: "Check Python formatting with ruff (no rewrite on commit)."
+
+      - id: mypy
+        name: mypy
+        entry: mypy
+        language: system
+        types: [python]
+        args: ["src/"]
+        description: "Static type checking with mypy."
+
+      - id: import-linter
+        name: import-linter
+        entry: lint-imports
+        language: system
+        description: "Enforce Clean Architecture layer boundaries with import-linter."
+
+      - id: pytest-unit-quick
+        name: pytest (unit tests, quick subset)
+        entry: pytest
+        language: system
+        types: [python]
+        args: ["tests/unit", "-q", "-p", "no:cacheprovider", "-o", "addopts="]
+        description: >
+          Run the fast unit-test subset on commit. Integration tests are run in CI
+          because they can be slow and may require full analyzer setups.

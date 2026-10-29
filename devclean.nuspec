@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>devclean</id>
+    <version>1.0.0</version>
+    <title>DevClean</title>
+    <authors>Joseph Jonathan Fernandes</authors>
+    <owners>Joseph Jonathan Fernandes</owners>
+    <projectUrl>https://github.com/JosephJonathanFernandes/DevClean</projectUrl>
+    <projectSourceUrl>https://github.com/JosephJonathanFernandes/DevClean</projectSourceUrl>
+    <licenseUrl>https://github.com/JosephJonathanFernandes/DevClean/blob/main/LICENSE</licenseUrl>
+    <iconUrl>https://raw.githubusercontent.com/JosephJonathanFernandes/DevClean/main/icon.png</iconUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <docsUrl>https://github.com/JosephJonathanFernandes/DevClean/wiki</docsUrl>
+    <bugTrackerUrl>https://github.com/JosephJonathanFernandes/DevClean/issues</bugTrackerUrl>
+    <tags>storage cleanup disk-space developer cli python</tags>
+    <summary>An intelligent storage auditor for developer machines.</summary>
+    <description>
+      DevClean is an intelligent, filesystem-first storage auditor and transactional
+      cleanup engine for developer workstations. It discovers reclaimable space
+      (Python caches, node_modules, Docker images, WSL disks, etc.) and offers
+      explainable, safe recommendations with rollback support.
+    </description>
+    <releaseNotes>Initial Chocolatey release of DevClean 1.0.0.</releaseNotes>
+    <dependencies>
+      <!-- Python 3.10+ is required to run DevClean. -->
+      <dependency id="python3" version="[3.10,)" />
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

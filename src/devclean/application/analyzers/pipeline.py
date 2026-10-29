@@ -1,9 +1,9 @@
+import queue
+import threading
 import time
 import uuid
-import threading
-import queue
 from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 
 from devclean.application.analyzers.registry import AnalyzerRegistry
 from devclean.application.events.event_bus import EventBus
@@ -130,7 +130,7 @@ class AnalyzerPipeline:
             )
             return
 
-        item_queue: "queue.Queue[AuditItem | None]" = queue.Queue()
+        item_queue: queue.Queue[AuditItem | None] = queue.Queue()
         pipeline_start = time.perf_counter()
 
         with ThreadPoolExecutor(max_workers=self._max_workers) as executor:
@@ -162,7 +162,7 @@ class AnalyzerPipeline:
                     for future in list(future_to_analyzer.keys()):
                         if future.done():
                             completed_count += 1
-                            analyzer_name = future_to_analyzer.pop(future).metadata.name
+                            future_to_analyzer.pop(future)
                             try:
                                 result = future.result()
                                 with self._lock:

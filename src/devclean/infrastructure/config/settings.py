@@ -5,18 +5,29 @@ from pathlib import Path
 import tomllib
 
 
+class ValidationError(Exception):
+    """Raised when configuration validation fails."""
+
+
+VALID_POLICIES = ("conservative", "balanced", "aggressive")
+VALID_FORMATS = ("html", "json")
+
+
 @dataclass
 class ScanSettings:
     exclude: list[str] = field(default_factory=list)
     exclude_globs: list[str] = field(default_factory=list)
 
+
 @dataclass
 class CleanupSettings:
     policy: str = "balanced"
 
+
 @dataclass
 class ReportSettings:
     default_format: str = "html"
+
 
 @dataclass
 class Settings:
@@ -24,6 +35,48 @@ class Settings:
     cleanup: CleanupSettings = field(default_factory=CleanupSettings)
     reports: ReportSettings = field(default_factory=ReportSettings)
     config_path: Path | None = None
+    profiles: dict[str, dict] = field(default_factory=dict)
+
+    def validate(self) -> None:
+        """Validate the current settings.
+
+        Raises:
+            ValidationError: If any setting is invalid, with a clear message
+                describing each problem found.
+        """
+        errors: list[str] = []
+
+        for index, pattern in enumerate(self.scan.exclude):
+            if not isinstance(pattern, str) or not pattern.strip():
+                errors.append(
+                    f"scan.exclude[{index}] must be a non-empty string, "
+                    f"got {pattern!r}"
+                )
+
+        policy = self.cleanup.policy
+        if policy not in VALID_POLICIES:
+            errors.append(
+                f"cleanup.policy must be one of {VALID_POLICIES}, "
+                f"got {policy!r}"
+            )
+
+        default_format = self.reports.default_format
+        if default_format not in VALID_FORMATS:
+            errors.append(
+                f"reports.default_format must be one of {VALID_FORMATS}, "
+                f"got {default_format!r}"
+            )
+
+        if errors:
+            raise ValidationError("; ".join(errors))
+
+    def get_profile(self, name: str) -> dict:
+        """Return the profile data for ``name``.
+
+        Returns an empty dict when no profile with that name exists. Profiles
+        are loaded from ``[profile.<name>]`` sections in ``config.toml``.
+        """
+        return dict(self.profiles.get(name, {}))
 
     @classmethod
     def load(cls, config_file: Path | None = None) -> "Settings":
@@ -34,32 +87,56 @@ class Settings:
         3. Environment variables
         """
         settings = cls()
+        settings.config_path = cls._resolve_config_path(config_file)
 
-        # Determine config path
-        if config_file is None:
-            default_config = Path.home() / ".devclean" / "config.toml"
-            if default_config.exists():
-                settings.config_path = default_config
-        else:
-            settings.config_path = config_file
-
-        # Load from TOML
         if settings.config_path and settings.config_path.exists():
             try:
-                with settings.config_path.open("rb") as f:
-                    data = tomllib.load(f)
-
-                if "scan" in data:
-                    settings.scan.exclude = data["scan"].get("exclude", settings.scan.exclude)
-                    settings.scan.exclude_globs = data["scan"].get("exclude_globs", settings.scan.exclude_globs)
-                if "cleanup" in data:
-                    settings.cleanup.policy = data["cleanup"].get("policy", settings.cleanup.policy)
-                if "reports" in data:
-                    settings.reports.default_format = data["reports"].get("default_format", settings.reports.default_format)
+                data = cls._read_toml(settings.config_path)
             except Exception:
                 # In a real app we'd log this, but we'll let it fail soft for now
-                pass
+                data = {}
+            cls._apply_toml(settings, data)
 
+        cls._apply_env(settings)
+
+        settings.validate()
+        return settings
+
+    @staticmethod
+    def _resolve_config_path(config_file: Path | None) -> Path | None:
+        if config_file is not None:
+            return config_file
+        default_config = Path.home() / ".devclean" / "config.toml"
+        if default_config.exists():
+            return default_config
+        return None
+
+    @staticmethod
+    def _read_toml(config_path: Path) -> dict:
+        with config_path.open("rb") as f:
+            return tomllib.load(f)
+
+    @classmethod
+    def _apply_toml(cls, settings: "Settings", data: dict) -> None:
+        if "scan" in data:
+            settings.scan.exclude = data["scan"].get("exclude", settings.scan.exclude)
+            settings.scan.exclude_globs = data["scan"].get(
+                "exclude_globs", settings.scan.exclude_globs
+            )
+        if "cleanup" in data:
+            settings.cleanup.policy = data["cleanup"].get(
+                "policy", settings.cleanup.policy
+            )
+        if "reports" in data:
+            settings.reports.default_format = data["reports"].get(
+                "default_format", settings.reports.default_format
+            )
+        if "profile" in data and isinstance(data["profile"], dict):
+            # [profile.<name>] sections in config.toml
+            settings.profiles = dict(data["profile"])
+
+    @classmethod
+    def _apply_env(cls, settings: "Settings") -> None:
         # Load from Environment Variables
         env_exclude = os.getenv("DEVCLEAN_EXCLUDE")
         if env_exclude is not None:
@@ -69,10 +146,10 @@ class Settings:
         env_exclude_globs = os.getenv("DEVCLEAN_EXCLUDE_GLOBS")
         if env_exclude_globs is not None:
             # e.g. "*.log,*.tmp,temp/*"
-            settings.scan.exclude_globs = [x.strip() for x in env_exclude_globs.split(",") if x.strip()]
+            settings.scan.exclude_globs = [
+                x.strip() for x in env_exclude_globs.split(",") if x.strip()
+            ]
 
         env_policy = os.getenv("DEVCLEAN_POLICY")
         if env_policy:
             settings.cleanup.policy = env_policy
-
-        return settings

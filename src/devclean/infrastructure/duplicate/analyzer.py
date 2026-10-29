@@ -1,10 +1,10 @@
-from typing import Iterable
+from collections.abc import Iterable
 
+from devclean.domain.entities.audit_item import AuditItem
+from devclean.domain.entities.scan_context import ScanContext
+from devclean.domain.enums.category import Category
 from devclean.domain.services.analyzer import Analyzer, AnalyzerMetadata
 from devclean.domain.services.detector import Detector
-from devclean.domain.entities.scan_context import ScanContext
-from devclean.domain.entities.audit_item import AuditItem
-from devclean.domain.enums.category import Category
 
 from .detectors.duplicate_files import DuplicateFileDetector
 
