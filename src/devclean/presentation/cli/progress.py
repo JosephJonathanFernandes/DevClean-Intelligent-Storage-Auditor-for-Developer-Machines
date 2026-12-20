@@ -1,7 +1,15 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TimeElapsedColumn
+from rich.progress import (
+    BarColumn,
+    Progress,
+    SpinnerColumn,
+    TaskID,
+    TaskProgressColumn,
+    TextColumn,
+    TimeElapsedColumn,
+)
 
 from devclean.application.events.event_bus import EventSubscriber
 from devclean.domain.events import AnalyzerCompleted, AnalyzerStarted, Event, ItemDiscovered
@@ -22,16 +30,20 @@ class ProgressSubscriber(EventSubscriber):
             TimeElapsedColumn(),
             transient=True,
         )
-        self.task_id = None
+        self.task_id: TaskID | None = None
         self.items_found = 0
         self.bytes_found = 0
 
     def _format_bytes(self, size_bytes: int) -> str:
-        for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
-            if size_bytes < 1024.0:
-                return f"{size_bytes:.1f} {unit}"
-            size_bytes /= 1024.0
-        return f"{size_bytes:.1f} PB"
+        size = float(size_bytes)
+        for unit in ["B", "KB", "MB", "GB", "TB"]:
+            if size < 1024.0:
+                return f"{size:.1f} {unit}"
+            size /= 1024.0
+        return f"{size:.1f} PB"
+
+    def _describe(self, prefix: str) -> str:
+        return f"{prefix} | Items: {self.items_found} | Reclaim: {self._format_bytes(self.bytes_found)}"
 
     def handle(self, event: Event) -> None:
         if self.task_id is None:
@@ -40,7 +52,7 @@ class ProgressSubscriber(EventSubscriber):
         if isinstance(event, AnalyzerStarted):
             self.progress.update(
                 self.task_id,
-                description=f"[cyan]Scanning {event.analyzer_name}...[/cyan] | Items: {self.items_found} | Reclaim: {self._format_bytes(self.bytes_found)}"
+                description=self._describe(f"[cyan]Scanning {event.analyzer_name}...[/cyan]"),
             )
 
         elif isinstance(event, ItemDiscovered):
@@ -48,13 +60,13 @@ class ProgressSubscriber(EventSubscriber):
             self.bytes_found += event.item.size_bytes
             self.progress.update(
                 self.task_id,
-                description=f"[cyan]Scanning {event.analyzer_name}...[/cyan] | Items: {self.items_found} | Reclaim: {self._format_bytes(self.bytes_found)}"
+                description=self._describe(f"[cyan]Scanning {event.analyzer_name}...[/cyan]"),
             )
 
         elif isinstance(event, AnalyzerCompleted):
             self.progress.update(
                 self.task_id,
-                description=f"[green]{event.analyzer_name} ✓[/green] | Items: {self.items_found} | Reclaim: {self._format_bytes(self.bytes_found)}"
+                description=self._describe(f"[green]{event.analyzer_name} ✓[/green]"),
             )
 
     @contextmanager

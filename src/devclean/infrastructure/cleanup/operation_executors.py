@@ -25,6 +25,7 @@ def _ensure_trash() -> Path:
 def _trash_path_for(original: Path) -> Path:
     """Generate a unique trash path for an original path."""
     import uuid
+
     safe_name = "_".join(original.parts).replace(":", "_").replace("\\", "_").replace("/", "_")
     return TRASH_ROOT / f"{safe_name}_{uuid.uuid4().hex[:8]}"
 
@@ -58,6 +59,7 @@ class DeleteDirectoryExecutor:
 
                 # Calculate size before moving
                 from devclean.infrastructure.filesystem.size import calculate_directory_size
+
                 freed_bytes += calculate_directory_size(path, lambda: False)
 
                 # Move to trash instead of permanent delete
@@ -80,7 +82,7 @@ class DeleteDirectoryExecutor:
             freed_bytes=freed_bytes if success else 0,
             duration_ms=duration_ms,
             error=error_msg,
-            rollback_available=action.decision.recommendation.rollback != RollbackStrategy.NO_ROLLBACK_AVAILABLE
+            rollback_available=action.decision.recommendation.rollback != RollbackStrategy.NO_ROLLBACK_AVAILABLE,
         )
 
     def get_trash_map(self) -> dict[Path, Path]:

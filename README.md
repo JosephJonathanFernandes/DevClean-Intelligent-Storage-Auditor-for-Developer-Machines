@@ -1,7 +1,7 @@
 # DevClean
 
 [![CI](https://github.com/JosephJonathanFernandes/DevClean/actions/workflows/ci.yml/badge.svg)](https://github.com/JosephJonathanFernandes/DevClean/actions)
-[![Coverage](https://img.shields.io/badge/coverage-100%25-success)](#)
+[![Coverage](https://img.shields.io/badge/coverage-83%25-brightgreen)](#)
 [![Python Version](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/JosephJonathanFernandes/DevClean)](https://github.com/JosephJonathanFernandes/DevClean/releases)

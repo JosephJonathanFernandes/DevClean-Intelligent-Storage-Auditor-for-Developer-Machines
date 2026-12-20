@@ -2,8 +2,8 @@ import queue
 import threading
 import time
 import uuid
-from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Iterable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 
 from devclean.application.analyzers.registry import AnalyzerRegistry
 from devclean.application.events.event_bus import EventBus
@@ -17,6 +17,7 @@ from devclean.domain.events import (
     AnalyzerStarted,
     ItemDiscovered,
 )
+from devclean.domain.services.analyzer import Analyzer
 
 
 class AnalyzerPipeline:
@@ -43,7 +44,7 @@ class AnalyzerPipeline:
 
     def _run_single_analyzer(
         self,
-        analyzer,
+        analyzer: Analyzer,
         context: ScanContext,
         scan_id: uuid.UUID,
         item_queue: "queue.Queue[AuditItem | None]",
@@ -51,11 +52,13 @@ class AnalyzerPipeline:
         """Run one analyzer, publishing events and enqueuing discovered items."""
         name = analyzer.metadata.name
 
-        self._event_bus.publish(AnalyzerStarted(
-            scan_id=scan_id,
-            timestamp=time.perf_counter(),
-            analyzer_name=name,
-        ))
+        self._event_bus.publish(
+            AnalyzerStarted(
+                scan_id=scan_id,
+                timestamp=time.perf_counter(),
+                analyzer_name=name,
+            )
+        )
 
         start_time = time.perf_counter()
         items_found = 0
@@ -71,34 +74,40 @@ class AnalyzerPipeline:
                 total_size += item.size_bytes
 
                 # Publish event on the shared bus (subscribers must be thread-safe)
-                self._event_bus.publish(ItemDiscovered(
-                    scan_id=scan_id,
-                    timestamp=time.perf_counter(),
-                    analyzer_name=name,
-                    item=item,
-                ))
+                self._event_bus.publish(
+                    ItemDiscovered(
+                        scan_id=scan_id,
+                        timestamp=time.perf_counter(),
+                        analyzer_name=name,
+                        item=item,
+                    )
+                )
                 item_queue.put(item)
 
         except Exception as e:  # noqa: BLE001 - fault isolation per analyzer
             error_msg = f"{type(e).__name__}: {str(e)}"
             errors.append(error_msg)
 
-            self._event_bus.publish(AnalyzerFailed(
-                scan_id=scan_id,
-                timestamp=time.perf_counter(),
-                analyzer_name=name,
-                error=error_msg,
-            ))
+            self._event_bus.publish(
+                AnalyzerFailed(
+                    scan_id=scan_id,
+                    timestamp=time.perf_counter(),
+                    analyzer_name=name,
+                    error=error_msg,
+                )
+            )
 
         duration = time.perf_counter() - start_time
         if not errors:
-            self._event_bus.publish(AnalyzerCompleted(
-                scan_id=scan_id,
-                timestamp=time.perf_counter(),
-                analyzer_name=name,
-                duration_seconds=duration,
-                items_found=items_found,
-            ))
+            self._event_bus.publish(
+                AnalyzerCompleted(
+                    scan_id=scan_id,
+                    timestamp=time.perf_counter(),
+                    analyzer_name=name,
+                    duration_seconds=duration,
+                    items_found=items_found,
+                )
+            )
 
         # Sentinel to signal this analyzer is done
         item_queue.put(None)
@@ -134,60 +143,90 @@ class AnalyzerPipeline:
         pipeline_start = time.perf_counter()
 
         with ThreadPoolExecutor(max_workers=self._max_workers) as executor:
-            future_to_analyzer = {}
-            for analyzer in analyzers:
-                if context.cancelled():
-                    break
-                future = executor.submit(
-                    self._run_single_analyzer,
-                    analyzer,
-                    context,
-                    scan_id,
-                    item_queue,
-                )
-                future_to_analyzer[future] = analyzer
+            future_to_analyzer = self._submit_analyzers(executor, analyzers, context, scan_id, item_queue)
+            yield from self._drain_items(item_queue, future_to_analyzer, context)
+            self._collect_remaining_results(future_to_analyzer)
 
-            # Drain items as they arrive; track completed analyzers
-            completed_count = 0
-            total_analyzers = len(future_to_analyzer)
+        yield from self._drain_leftover_items(item_queue)
+        self._finalize_statistics(analyzers, pipeline_start)
 
-            while completed_count < total_analyzers:
-                if context.cancelled():
-                    break
+    def _submit_analyzers(
+        self,
+        executor: ThreadPoolExecutor,
+        analyzers: Sequence[Analyzer],
+        context: ScanContext,
+        scan_id: uuid.UUID,
+        item_queue: "queue.Queue[AuditItem | None]",
+    ) -> dict[Future[AnalyzerResult], Analyzer]:
+        """Submit each analyzer to the executor, returning a future-to-analyzer map."""
+        future_to_analyzer = {}
+        for analyzer in analyzers:
+            if context.cancelled():
+                break
+            future = executor.submit(
+                self._run_single_analyzer,
+                analyzer,
+                context,
+                scan_id,
+                item_queue,
+            )
+            future_to_analyzer[future] = analyzer
+        return future_to_analyzer
 
-                try:
-                    item = item_queue.get(timeout=0.25)
-                except queue.Empty:
-                    # Poll for completed futures without blocking
-                    for future in list(future_to_analyzer.keys()):
-                        if future.done():
-                            completed_count += 1
-                            future_to_analyzer.pop(future)
-                            try:
-                                result = future.result()
-                                with self._lock:
-                                    self.results.append(result)
-                            except Exception:  # noqa: BLE001
-                                pass
-                    continue
+    def _collect_completed(self, future_to_analyzer: dict[Future[AnalyzerResult], Analyzer]) -> int:
+        """Record results of finished futures and remove them from the map."""
+        completed = 0
+        for future in list(future_to_analyzer.keys()):
+            if not future.done():
+                continue
+            completed += 1
+            future_to_analyzer.pop(future)
+            try:
+                result = future.result()
+                with self._lock:
+                    self.results.append(result)
+            except Exception:  # noqa: BLE001
+                pass
+        return completed
 
-                if item is None:
-                    # Sentinel - already handled via future.done() above, but
-                    # keep for safety
-                    continue
+    def _drain_items(
+        self,
+        item_queue: "queue.Queue[AuditItem | None]",
+        future_to_analyzer: dict[Future[AnalyzerResult], Analyzer],
+        context: ScanContext,
+    ) -> Iterable[AuditItem]:
+        """Yield items as analyzers produce them until all analyzers are done."""
+        completed_count = 0
+        total_analyzers = len(future_to_analyzer)
 
-                yield item
+        while completed_count < total_analyzers:
+            if context.cancelled():
+                break
 
-            # Collect any remaining results from completed futures
-            for future in future_to_analyzer:
-                try:
-                    result = future.result()
-                    with self._lock:
-                        self.results.append(result)
-                except Exception:  # noqa: BLE001
-                    pass
+            try:
+                item = item_queue.get(timeout=0.25)
+            except queue.Empty:
+                completed_count += self._collect_completed(future_to_analyzer)
+                continue
 
-        # Drain any leftover queue items (should be rare after futures complete)
+            if item is None:
+                # Sentinel - completion is tracked via future.done()
+                continue
+
+            yield item
+
+    def _collect_remaining_results(self, future_to_analyzer: dict[Future[AnalyzerResult], Analyzer]) -> None:
+        """Collect results from futures that are still in the map."""
+        for future in future_to_analyzer:
+            try:
+                result = future.result()
+                with self._lock:
+                    self.results.append(result)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _drain_leftover_items(self, item_queue: "queue.Queue[AuditItem | None]") -> Iterable[AuditItem]:
+        """Drain any queue items left after all futures completed."""
         while True:
             try:
                 item = item_queue.get_nowait()
@@ -197,17 +236,15 @@ class AnalyzerPipeline:
                 continue
             yield item
 
-        pipeline_duration = time.perf_counter() - pipeline_start
+    def _finalize_statistics(self, analyzers: Sequence[Analyzer], pipeline_start: float) -> None:
+        """Aggregate per-analyzer results into scan statistics."""
         analyzers_failed = sum(1 for r in self.results if r.errors)
-        permission_errors = sum(
-            1 for r in self.results
-            if any("PermissionError" in e for e in r.errors)
-        )
+        permission_errors = sum(1 for r in self.results if any("PermissionError" in e for e in r.errors))
 
         self.statistics = ScanStatistics(
             total_analyzers=len(analyzers),
             analyzers_run=len(self.results),
             analyzers_failed=analyzers_failed,
-            scan_duration_seconds=pipeline_duration,
+            scan_duration_seconds=time.perf_counter() - pipeline_start,
             permission_errors=permission_errors,
         )

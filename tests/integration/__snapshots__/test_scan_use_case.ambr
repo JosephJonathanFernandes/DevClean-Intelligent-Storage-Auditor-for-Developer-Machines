@@ -56,8 +56,10 @@
         "is_reclaimable": true,
         "last_modified": null,
         "metadata": {
+          "explanation": "Potential duplicate of Python 3.11 located at <TMP_PATH>/Program Files/Python/Python311.",
           "is_duplicate": true,
           "primary_path": "<TMP_PATH>/Program Files/Python/Python311",
+          "title": "Remove duplicate Python installation",
           "version": "3.11"
         },
         "owner": null,
@@ -86,8 +88,10 @@
         "is_reclaimable": false,
         "last_modified": null,
         "metadata": {
+          "explanation": "Python 3.11 installation.",
           "is_duplicate": false,
-          "primary_path": null,
+          "primary_path": "",
+          "title": "Uninstall Python",
           "version": "3.11"
         },
         "owner": null,

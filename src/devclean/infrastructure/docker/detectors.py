@@ -22,18 +22,15 @@ class DockerBackendDetector(Detector):
             yield AuditItem(
                 path=disk_path,
                 size_bytes=context.services.fs.size(disk_path),
-                category=Category.SYSTEM_CACHE, # It's a system cache for docker
-                risk_level=RiskLevel.HIGH, # Deleting it destroys everything
+                category=Category.SYSTEM_CACHE,  # It's a system cache for docker
+                risk_level=RiskLevel.HIGH,  # Deleting it destroys everything
                 description="Docker Desktop WSL virtual disk",
                 confidence=ConfidenceLevel.VERIFIED,
-                is_reclaimable=False, # We don't recommend auto-deletion
+                is_reclaimable=False,  # We don't recommend auto-deletion
                 last_modified=context.services.fs.modified_time(disk_path),
-                metadata={
-                    "type": "wsl_vhdx",
-                    "provider": "docker_desktop"
-                },
-
+                metadata={"type": "wsl_vhdx", "provider": "docker_desktop"},
             )
+
 
 class DockerVolumeDetector(Detector):
     @property
@@ -52,11 +49,9 @@ class DockerVolumeDetector(Detector):
                 confidence=ConfidenceLevel.PROBABLE,
                 is_reclaimable=True,
                 last_modified=vol.last_modified,
-                metadata={
-                    "volume_name": vol.name
-                },
-
+                metadata={"volume_name": vol.name},
             )
+
 
 class DockerBuildCacheDetector(Detector):
     @property
@@ -75,8 +70,5 @@ class DockerBuildCacheDetector(Detector):
                 confidence=ConfidenceLevel.VERIFIED,
                 is_reclaimable=True,
                 last_modified=context.services.fs.modified_time(cache_dir),
-                metadata={
-                    "cache_type": "buildkit"
-                },
-
+                metadata={"cache_type": "buildkit"},
             )

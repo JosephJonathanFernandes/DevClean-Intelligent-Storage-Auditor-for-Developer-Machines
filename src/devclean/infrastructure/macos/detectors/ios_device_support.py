@@ -15,13 +15,7 @@ class IOSDeviceSupportDetector(Detector):
         return "ios_device_support"
 
     def detect(self, context: ScanContext) -> Iterable[AuditItem]:
-        device_support = (
-            context.services.paths.user_profile
-            / "Library"
-            / "Developer"
-            / "CoreSimulator"
-            / "Devices"
-        )
+        device_support = context.services.paths.user_profile / "Library" / "Developer" / "CoreSimulator" / "Devices"
 
         try:
             if not device_support.exists() or not device_support.is_dir():

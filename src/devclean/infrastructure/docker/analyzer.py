@@ -10,17 +10,9 @@ from .detectors import DockerBackendDetector, DockerBuildCacheDetector, DockerVo
 
 
 class DockerAnalyzer(Analyzer):
-    def __init__(self):
-        self._metadata = AnalyzerMetadata(
-            name="docker",
-            category=Category.SYSTEM_CACHE,
-            priority=20
-        )
-        self._detectors: list[Detector] = [
-            DockerBackendDetector(),
-            DockerVolumeDetector(),
-            DockerBuildCacheDetector()
-        ]
+    def __init__(self) -> None:
+        self._metadata = AnalyzerMetadata(name="docker", category=Category.SYSTEM_CACHE, priority=20)
+        self._detectors: list[Detector] = [DockerBackendDetector(), DockerVolumeDetector(), DockerBuildCacheDetector()]
 
     @property
     def metadata(self) -> AnalyzerMetadata:

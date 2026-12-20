@@ -21,15 +21,18 @@ def is_admin() -> bool:
     """Check if the current process has administrator/root privileges."""
     try:
         import os
+
         # Unix-like: root has uid 0
-        if hasattr(os, "getuid"):
-            return os.getuid() == 0
+        getuid = getattr(os, "getuid", None)
+        if getuid is not None:
+            return bool(getuid() == 0)
     except AttributeError:
         pass
     # Windows: check via ctypes
     try:
         import ctypes
-        return ctypes.windll.shell32.IsUserAnAdmin() != 0
+
+        return bool(ctypes.windll.shell32.IsUserAnAdmin() != 0)
     except (AttributeError, OSError):
         return False
 

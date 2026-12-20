@@ -26,7 +26,7 @@ class ChromeAIModelDetector(Detector):
             r"OptGuideOnDeviceModel",
             r"OptimizationGuidePredict.*",
             r"OptimizationGuideModelStore",
-            r"OnDevice.*Model"
+            r"OnDevice.*Model",
         ]
 
         try:
@@ -41,7 +41,6 @@ class ChromeAIModelDetector(Detector):
                     if re.match(pattern, item.name, re.IGNORECASE):
                         size = calculate_directory_size(item, context.cancelled)
 
-
                         yield AuditItem(
                             path=item,
                             size_bytes=size,
@@ -49,8 +48,8 @@ class ChromeAIModelDetector(Detector):
                             risk_level=RiskLevel.LOW,
                             description=f"Chrome AI Model Storage ({item.name})",
                             confidence=ConfidenceLevel.VERIFIED,
-                            is_reclaimable=True
+                            is_reclaimable=True,
                         )
-                        break # Prevent yielding same folder twice if it matches multiple patterns
+                        break  # Prevent yielding same folder twice if it matches multiple patterns
         except (PermissionError, FileNotFoundError):
             pass

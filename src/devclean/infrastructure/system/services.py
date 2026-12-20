@@ -85,9 +85,11 @@ class DefaultFilesystemService(FilesystemService):
     def read_text(self, path: Path) -> str:
         return path.read_text(encoding="utf-8")
 
+
 class DefaultClockService(ClockService):
     def now(self) -> datetime:
         return datetime.now()
+
 
 class DefaultEnvironmentService(EnvironmentService):
     def get(self, key: str, default: str | None = None) -> str | None:
@@ -96,8 +98,9 @@ class DefaultEnvironmentService(EnvironmentService):
     def get_all(self) -> Mapping[str, str]:
         return dict(os.environ)
 
+
 class DefaultPlatformServices(PlatformServices):
-    def __init__(self):
+    def __init__(self) -> None:
         self._paths = DefaultPathResolver()
         self._fs = DefaultFilesystemService()
         self._clock = DefaultClockService()

@@ -21,14 +21,14 @@ class PythonAnalyzer(Analyzer):
     def __init__(self) -> None:
         self._metadata = AnalyzerMetadata(
             name="python",
-            category=Category.UNKNOWN, # Grouping category, individual items specify their own
-            priority=10
+            category=Category.UNKNOWN,  # Grouping category, individual items specify their own
+            priority=10,
         )
         self._detectors: list[Detector] = [
             PipCacheDetector(),
             InstallationDetector(),
             VirtualEnvDetector(),
-            CondaDetector()
+            CondaDetector(),
         ]
 
     @property

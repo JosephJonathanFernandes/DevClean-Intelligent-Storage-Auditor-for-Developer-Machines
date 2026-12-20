@@ -27,7 +27,7 @@ class NPMCacheDetector(Detector):
 
         # Platform defaults
         platform_paths = context.services.paths
-        if hasattr(platform_paths, 'local_app_data'):
+        if hasattr(platform_paths, "local_app_data"):
             # Windows
             candidates.append(platform_paths.local_app_data / "npm" / "_cache")
         # macOS/Linux
@@ -52,7 +52,7 @@ class NPMCacheDetector(Detector):
                         description="npm package cache",
                         confidence=ConfidenceLevel.VERIFIED,
                         is_reclaimable=True,
-                        metadata={"cache_type": "npm"}
+                        metadata={"cache_type": "npm"},
                     )
             except (PermissionError, FileNotFoundError):
                 continue

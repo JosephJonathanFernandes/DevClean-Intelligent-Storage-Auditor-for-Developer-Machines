@@ -8,9 +8,12 @@ from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
+from devclean.domain.entities.audit_item import AuditItem
 from devclean.domain.entities.audit_report import AuditReport
 from devclean.domain.entities.cleanup_plan import CleanupAction, CleanupPlan
+from devclean.domain.entities.recommendation import Recommendation
 from devclean.domain.enums.category import Category
+from devclean.domain.enums.recommendation_reason import RecommendationReason
 from devclean.domain.enums.risk_level import RiskLevel
 
 
@@ -21,11 +24,12 @@ class ConsolePresenter:
         self.console = console or Console()
 
     def _format_bytes(self, size_bytes: int) -> str:
-        for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
-            if size_bytes < 1024.0:
-                return f"{size_bytes:.1f} {unit}"
-            size_bytes /= 1024.0
-        return f"{size_bytes:.1f} PB"
+        size = float(size_bytes)
+        for unit in ["B", "KB", "MB", "GB", "TB"]:
+            if size < 1024.0:
+                return f"{size:.1f} {unit}"
+            size /= 1024.0
+        return f"{size:.1f} PB"
 
     def _risk_color(self, risk: RiskLevel) -> str:
         match risk:
@@ -88,20 +92,25 @@ class ConsolePresenter:
             risk = decision.item.risk_level
             color = self._risk_color(risk)
 
-            action_desc = f"{decision.recommendation.operation.name.replace('_', ' ').capitalize()} {decision.item.description}"
+            action_desc = (
+                f"{decision.recommendation.operation.name.replace('_', ' ').capitalize()} {decision.item.description}"
+            )
             size_str = self._format_bytes(decision.item.size_bytes)
 
             table.add_row(
                 action_desc,
                 f"[{color}]{risk.name}[/{color}]",
                 size_str,
-                decision.recommendation.rollback.name.replace("_", " ").capitalize()
+                decision.recommendation.rollback.name.replace("_", " ").capitalize(),
             )
 
         self.console.print(table)
 
         # Build trust message
-        safe_msg = "[bold green]Will not delete installed Python packages, virtual environments, user documents, or Chrome profiles.[/bold green]"
+        safe_msg = (
+            "[bold green]Will not delete installed Python packages, virtual environments, "
+            "user documents, or Chrome profiles.[/bold green]"
+        )
         self.console.print(Panel(safe_msg, title="Safety Guarantee", border_style="green"))
 
     def prompt_interactive_selection(self, actions: Iterable[CleanupAction]) -> list[CleanupAction]:
@@ -115,10 +124,7 @@ class ConsolePresenter:
             desc = f"{action.decision.item.description} ({self._format_bytes(action.decision.item.size_bytes)})"
             choices.append(questionary.Choice(desc, value=action, checked=True))
 
-        selected = questionary.checkbox(
-            "Select actions to execute:",
-            choices=choices
-        ).ask()
+        selected = questionary.checkbox("Select actions to execute:", choices=choices).ask()
 
         # ask() returns None if user aborted (Ctrl+C)
         return selected or []
@@ -131,7 +137,7 @@ class ConsolePresenter:
 
         total_bytes = sum(a.decision.item.size_bytes for a in selected_actions)
 
-        auto_rollback = sum(1 for a in selected_actions if 'AUTOMATICALLY' in a.decision.recommendation.rollback.name)
+        auto_rollback = sum(1 for a in selected_actions if "AUTOMATICALLY" in a.decision.recommendation.rollback.name)
         manual_rollback = len(selected_actions) - auto_rollback
 
         summary = Text()
@@ -144,7 +150,7 @@ class ConsolePresenter:
         self.console.print(Panel(summary, title="Execution Summary", border_style="red"))
 
         answer = questionary.text("Type 'clean' to continue:").ask()
-        return answer == "clean"
+        return bool(answer == "clean")
 
     def show_execution_results(self, success_count: int, failure_count: int, bytes_freed: int) -> None:
         self.console.print(Rule())
@@ -173,6 +179,27 @@ class ConsolePresenter:
                 self.console.print(f"Policy: {policy}\n")
             except json.JSONDecodeError:
                 continue
+
+    def show_recommendation_explanation(
+        self,
+        item: AuditItem,
+        recommendation: Recommendation,
+        score: float,
+        reason: RecommendationReason,
+    ) -> None:
+        """Explain a recommendation for a category using the real rule engine."""
+        self.console.print(f"[bold]{recommendation.title}[/bold]\n")
+        self.console.print(recommendation.explanation)
+        self.console.print(f"\n[bold]Why it is safe:[/bold] {recommendation.safety_reason}")
+
+        rollback = recommendation.rollback.name.replace("_", " ").capitalize()
+        self.console.print(f"[bold]Rollback:[/bold] {rollback}")
+        if recommendation.rollback_notes:
+            self.console.print(f"  {recommendation.rollback_notes}")
+
+        self.console.print(f"[bold]Risk:[/bold] {item.risk_level.name.capitalize()}")
+        self.console.print(f"[bold]Confidence:[/bold] {item.confidence.value.capitalize()}")
+        self.console.print(f"[bold]Priority score:[/bold] {score:.1f} ({reason.value})")
 
     def show_explanation(self, category_name: str) -> None:
         """Placeholder for detailed educational explanation."""

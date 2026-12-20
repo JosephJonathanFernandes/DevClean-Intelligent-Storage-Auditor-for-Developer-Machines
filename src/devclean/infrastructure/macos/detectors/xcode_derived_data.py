@@ -15,13 +15,7 @@ class XcodeDerivedDataDetector(Detector):
         return "xcode_derived_data"
 
     def detect(self, context: ScanContext) -> Iterable[AuditItem]:
-        derived_data = (
-            context.services.paths.user_profile
-            / "Library"
-            / "Developer"
-            / "Xcode"
-            / "DerivedData"
-        )
+        derived_data = context.services.paths.user_profile / "Library" / "Developer" / "Xcode" / "DerivedData"
 
         try:
             if not derived_data.exists() or not derived_data.is_dir():

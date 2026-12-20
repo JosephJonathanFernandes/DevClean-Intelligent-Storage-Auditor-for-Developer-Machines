@@ -1,5 +1,7 @@
+from collections.abc import Iterable
 from datetime import datetime
 
+from devclean.domain.entities.audit_item import AuditItem
 from devclean.domain.entities.cleanup_plan import CleanupPlan
 from devclean.domain.entities.scan_result import ScanResult
 from devclean.domain.enums.risk_level import RiskLevel
@@ -9,11 +11,12 @@ class HTMLReportGenerator:
     """Generates a dedicated HTML report from audit results with treemap visualization."""
 
     def _format_bytes(self, size_bytes: int) -> str:
-        for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
-            if size_bytes < 1024.0:
-                return f"{size_bytes:.1f} {unit}"
-            size_bytes /= 1024.0
-        return f"{size_bytes:.1f} PB"
+        size = float(size_bytes)
+        for unit in ["B", "KB", "MB", "GB", "TB"]:
+            if size < 1024.0:
+                return f"{size:.1f} {unit}"
+            size /= 1024.0
+        return f"{size:.1f} PB"
 
     def _risk_color(self, risk: RiskLevel) -> str:
         match risk:
@@ -28,18 +31,21 @@ class HTMLReportGenerator:
             case _:
                 return "#6c757d"
 
-    def _items_to_treemap_data(self, items) -> str:
+    def _items_to_treemap_data(self, items: Iterable[AuditItem]) -> str:
         """Convert scan items to JSON for the treemap visualization."""
         import json
+
         nodes = []
         for item in items:
-            nodes.append({
-                "name": item.description or item.path.name,
-                "path": str(item.path),
-                "size": item.size_bytes,
-                "risk": item.risk_level.name,
-                "category": item.category.value,
-            })
+            nodes.append(
+                {
+                    "name": item.description or item.path.name,
+                    "path": str(item.path),
+                    "size": item.size_bytes,
+                    "risk": item.risk_level.name,
+                    "category": item.category.value,
+                }
+            )
         return json.dumps(nodes)
 
     def generate(self, result: ScanResult, plan: CleanupPlan | None = None) -> str:
@@ -53,7 +59,8 @@ class HTMLReportGenerator:
             findings_html += f"""
                 <li style="margin-bottom: 8px;">
                     <strong>{item.description}</strong> ({self._format_bytes(item.size_bytes)})
-                    <span style="color: white; background-color: {color}; padding: 2px 6px; border-radius: 4px; font-size: 0.8em; margin-left: 8px;">
+                    <span style="color: white; background-color: {color}; padding: 2px 6px;
+                        border-radius: 4px; font-size: 0.8em; margin-left: 8px;">
                         {item.risk_level.name}
                     </span><br>
                     <small style="color: #666;">{item.path}</small>
@@ -65,16 +72,22 @@ class HTMLReportGenerator:
         plan_html = ""
         if plan:
             plan_html = "<h3>Cleanup Recommendations</h3><table style='width: 100%; border-collapse: collapse;'>"
-            plan_html += ("<tr style='background: #f8f9fa; border-bottom: 2px solid #dee2e6;'>"
-                          "<th style='text-align: left; padding: 8px;'>Action</th>"
-                          "<th style='text-align: right; padding: 8px;'>Size</th>"
-                          "<th style='text-align: left; padding: 8px;'>Rollback</th></tr>")
+            plan_html += (
+                "<tr style='background: #f8f9fa; border-bottom: 2px solid #dee2e6;'>"
+                "<th style='text-align: left; padding: 8px;'>Action</th>"
+                "<th style='text-align: right; padding: 8px;'>Size</th>"
+                "<th style='text-align: left; padding: 8px;'>Rollback</th></tr>"
+            )
             for action in plan.actions:
+                operation = action.decision.recommendation.operation.name.replace("_", " ").capitalize()
+                description = action.decision.item.description
+                size_str = self._format_bytes(action.decision.item.size_bytes)
+                rollback = action.decision.recommendation.rollback.name.replace("_", " ").capitalize()
                 plan_html += f"""
                     <tr style='border-bottom: 1px solid #dee2e6;'>
-                        <td style='padding: 8px;'>{action.decision.recommendation.operation.name.replace('_', ' ').capitalize()} {action.decision.item.description}</td>
-                        <td style='text-align: right; padding: 8px;'>{self._format_bytes(action.decision.item.size_bytes)}</td>
-                        <td style='padding: 8px;'>{action.decision.recommendation.rollback.name.replace('_', ' ').capitalize()}</td>
+                        <td style='padding: 8px;'>{operation} {description}</td>
+                        <td style='text-align: right; padding: 8px;'>{size_str}</td>
+                        <td style='padding: 8px;'>{rollback}</td>
                     </tr>
                 """
             plan_html += "</table>"
@@ -108,7 +121,10 @@ class HTMLReportGenerator:
                 .stat-box {{ text-align: center; }}
                 .stat-value {{ font-size: 2rem; font-weight: bold; color: #007bff; }}
                 .stat-label {{ color: #6c757d; font-size: 0.9rem; text-transform: uppercase; letter-spacing: 1px; }}
-                .section {{ margin-bottom: 3rem; background: #ffffff; padding: 1.5rem; border-radius: 8px; border: 1px solid #e9ecef; }}
+                .section {{
+                    margin-bottom: 3rem; background: #ffffff; padding: 1.5rem;
+                    border-radius: 8px; border: 1px solid #e9ecef;
+                }}
                 .treemap-container {{ width: 100%; height: 500px; border: 1px solid #e9ecef; border-radius: 8px; }}
                 .treemap-tile {{ cursor: pointer; stroke: #fff; stroke-width: 1.5px; }}
                 .treemap-title {{ font-size: 12px; fill: #333; pointer-events: none; }}
@@ -127,7 +143,10 @@ class HTMLReportGenerator:
                 .legend {{ display: flex; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }}
                 .legend-item {{ display: flex; align-items: center; gap: 0.5rem; }}
                 .legend-color {{ width: 16px; height: 16px; border-radius: 3px; }}
-                .filter-btn {{ padding: 0.4rem 0.8rem; margin: 0.2rem; border: 1px solid #ddd; border-radius: 4px; background: white; cursor: pointer; }}
+                .filter-btn {{
+                    padding: 0.4rem 0.8rem; margin: 0.2rem; border: 1px solid #ddd;
+                    border-radius: 4px; background: white; cursor: pointer;
+                }}
                 .filter-btn.active {{ background: #007bff; color: white; border-color: #007bff; }}
                 .filter-btn:hover {{ background: #f8f9fa; }}
             </style>

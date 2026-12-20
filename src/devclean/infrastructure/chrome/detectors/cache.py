@@ -37,7 +37,6 @@ class ChromeCacheDetector(Detector):
                     if cache_dir.exists() and cache_dir.is_dir():
                         size = calculate_directory_size(cache_dir, context.cancelled)
 
-
                         yield AuditItem(
                             path=cache_dir,
                             size_bytes=size,
@@ -45,7 +44,7 @@ class ChromeCacheDetector(Detector):
                             risk_level=RiskLevel.SAFE,
                             description=f"Chrome {cache_dir_name} ({profile.name})",
                             confidence=ConfidenceLevel.VERIFIED,
-                            is_reclaimable=True
+                            is_reclaimable=True,
                         )
         except (PermissionError, FileNotFoundError):
             pass

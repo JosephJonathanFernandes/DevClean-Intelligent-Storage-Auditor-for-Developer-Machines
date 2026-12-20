@@ -33,7 +33,6 @@ class ChromeProfileDetector(Detector):
                 if item.name == "Default" or re.match(r"^Profile \d+$", item.name):
                     size = calculate_directory_size(item, context.cancelled)
 
-
                     yield AuditItem(
                         path=item,
                         size_bytes=size,
@@ -41,7 +40,7 @@ class ChromeProfileDetector(Detector):
                         risk_level=RiskLevel.HIGH,
                         description=f"Chrome Profile: {item.name}",
                         confidence=ConfidenceLevel.VERIFIED,
-                        is_reclaimable=False # By default, don't recommend deleting profiles
+                        is_reclaimable=False,  # By default, don't recommend deleting profiles
                     )
         except (PermissionError, FileNotFoundError):
             pass

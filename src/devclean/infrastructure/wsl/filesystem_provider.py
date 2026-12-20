@@ -32,7 +32,7 @@ class FilesystemWSLProvider(WSLProvider):
                         name=distro_name,
                         disk_path=vhdx_path,
                         size_bytes=self.context.services.fs.size(vhdx_path),
-                        last_modified=self.context.services.fs.modified_time(vhdx_path)
+                        last_modified=self.context.services.fs.modified_time(vhdx_path),
                     )
         except Exception:
             pass

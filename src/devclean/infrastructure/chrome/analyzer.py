@@ -17,16 +17,8 @@ class ChromeAnalyzer(Analyzer):
     """
 
     def __init__(self) -> None:
-        self._metadata = AnalyzerMetadata(
-            name="chrome",
-            category=Category.UNKNOWN,
-            priority=20
-        )
-        self._detectors: list[Detector] = [
-            ChromeAIModelDetector(),
-            ChromeProfileDetector(),
-            ChromeCacheDetector()
-        ]
+        self._metadata = AnalyzerMetadata(name="chrome", category=Category.UNKNOWN, priority=20)
+        self._detectors: list[Detector] = [ChromeAIModelDetector(), ChromeProfileDetector(), ChromeCacheDetector()]
 
     @property
     def metadata(self) -> AnalyzerMetadata:

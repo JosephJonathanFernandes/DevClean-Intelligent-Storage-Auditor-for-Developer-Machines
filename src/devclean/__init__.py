@@ -188,7 +188,7 @@ def cleanup(
         ConservativePolicy,
     )
 
-    policies: dict[str, type[CleanupPolicy]] = {
+    policies: dict[str, CleanupPolicy] = {
         "conservative": ConservativePolicy,
         "balanced": BalancedPolicy,
         "aggressive": AggressivePolicy,

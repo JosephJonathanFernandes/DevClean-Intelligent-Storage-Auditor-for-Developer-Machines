@@ -8,6 +8,7 @@ from devclean.domain.enums.category import Category
 @dataclass(frozen=True)
 class CleanupPreview:
     """A human-readable, trust-building summary of a cleanup execution."""
+
     category_name: str
     estimated_reclaim: int
     files_affected: int
@@ -65,7 +66,7 @@ class ExplainabilityService:
                 safety_reasons=tuple(sorted(safety_reasons)),
                 confidence_levels=tuple(sorted(confidences)),
                 warnings=tuple(warnings),
-                required_permissions=tuple(sorted(req_perms))
+                required_permissions=tuple(sorted(req_perms)),
             )
             previews.append(preview)
 

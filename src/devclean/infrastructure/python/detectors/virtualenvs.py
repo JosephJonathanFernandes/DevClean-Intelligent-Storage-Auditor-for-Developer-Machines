@@ -94,13 +94,13 @@ class VirtualEnvDetector(Detector):
             confidence = ConfidenceLevel.PROBABLE
             explanation = "Virtual environment has not been modified in over 180 days."
 
-
         return AuditItem(
             path=venv_path,
             size_bytes=size,
             category=Category.VENV,
-            risk_level=RiskLevel.HIGH, # Venvs are always HIGH risk
+            risk_level=RiskLevel.HIGH,  # Venvs are always HIGH risk
             description="Python Virtual Environment",
             confidence=confidence,
-            is_reclaimable=True
+            is_reclaimable=True,
+            metadata={"explanation": explanation, "safety": safety},
         )

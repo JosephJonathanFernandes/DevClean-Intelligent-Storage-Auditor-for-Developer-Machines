@@ -1,10 +1,8 @@
 import pytest
-from pathlib import Path
-from datetime import datetime
 
 from devclean.domain.entities.scan_context import ScanContext
 from devclean.domain.services.analyzer import Analyzer
-from devclean.domain.entities.audit_item import AuditItem
+
 
 class AnalyzerContractTestSuite:
     """
@@ -36,13 +34,13 @@ class AnalyzerContractTestSuite:
     def test_analyzer_is_side_effect_free(self, analyzer: Analyzer, context: ScanContext, mock_fs_hash: int):
         """Analyzers must not mutate the filesystem."""
         list(analyzer.scan(context))
-        
+
         post_scan_hash = 0
         root = context.root_paths[0]
         for item in root.rglob("*"):
             if item.is_file():
                 post_scan_hash += item.stat().st_size
-                
+
         assert mock_fs_hash == post_scan_hash, f"{analyzer.metadata.name} mutated the filesystem!"
 
     def test_deterministic_sorting(self, analyzer: Analyzer, context: ScanContext):
@@ -51,11 +49,8 @@ class AnalyzerContractTestSuite:
         Order is: (category.value, path, size descending)
         """
         items = list(analyzer.scan(context))
-        
-        sorted_items = sorted(
-            items,
-            key=lambda i: (i.category.value, str(i.path), -i.size_bytes)
-        )
-        
-        for idx, (actual, expected) in enumerate(zip(items, sorted_items)):
+
+        sorted_items = sorted(items, key=lambda i: (i.category.value, str(i.path), -i.size_bytes))
+
+        for idx, (actual, expected) in enumerate(zip(items, sorted_items, strict=True)):
             assert actual == expected, f"Item at index {idx} out of order in {analyzer.metadata.name}"

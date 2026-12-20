@@ -14,6 +14,7 @@ class AnalyzerMetadata:
     priority: int = 100
     requires_admin: bool = False
 
+
 class Analyzer(Protocol):
     """
     Contract for all storage analyzers (Python, Chrome, Docker, etc.).

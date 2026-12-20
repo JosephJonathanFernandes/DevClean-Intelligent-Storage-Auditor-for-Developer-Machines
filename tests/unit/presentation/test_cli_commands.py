@@ -1,0 +1,292 @@
+import json
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from devclean.domain.entities.audit_item import AuditItem
+from devclean.domain.entities.audit_report import AuditReport
+from devclean.domain.entities.scan_result import ScanResult
+from devclean.domain.entities.scan_statistics import ScanStatistics
+from devclean.domain.entities.scan_summary import ScanSummary
+from devclean.domain.enums.category import Category
+from devclean.domain.enums.confidence_level import ConfidenceLevel
+from devclean.domain.enums.risk_level import RiskLevel
+from devclean.presentation.cli import main
+
+runner = CliRunner()
+
+
+def _result(tmp_path: Path, items: tuple[AuditItem, ...] | None = None) -> ScanResult:
+    if items is None:
+        items = (
+            AuditItem(
+                path=tmp_path / "pip-cache",
+                size_bytes=1024,
+                category=Category.PYTHON_CACHE,
+                risk_level=RiskLevel.SAFE,
+                description="Pip cache",
+                confidence=ConfidenceLevel.VERIFIED,
+                is_reclaimable=True,
+            ),
+        )
+    report = AuditReport(
+        items=items,
+        summary=ScanSummary(
+            total_items=len(items),
+            safe_items=sum(1 for i in items if i.risk_level == RiskLevel.SAFE),
+            total_size_bytes=sum(i.size_bytes for i in items),
+            reclaimable_size_bytes=sum(i.size_bytes for i in items if i.is_reclaimable),
+        ),
+    )
+    return ScanResult(report=report, statistics=ScanStatistics(), analyzer_results=())
+
+
+@pytest.fixture
+def fake_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ScanResult:
+    result = _result(tmp_path)
+    monkeypatch.setattr(main, "_run_scan", lambda *args, **kwargs: result)
+    return result
+
+
+def test_scan_plain(tmp_path: Path, fake_scan: ScanResult):
+    result = runner.invoke(main.app, ["scan", str(tmp_path)])
+    assert result.exit_code == 0
+    assert "Scan complete" in result.stdout
+    assert "Potential reclaim" in result.stdout
+
+
+def test_scan_json(tmp_path: Path, fake_scan: ScanResult):
+    result = runner.invoke(main.app, ["scan", str(tmp_path), "--json"])
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["schema_version"] == "1.0"
+    assert payload["engine_version"] == "1.1.0"
+    assert payload["summary"]["total_items"] == 1
+
+
+def test_scan_ndjson(tmp_path: Path, fake_scan: ScanResult):
+    result = runner.invoke(main.app, ["scan", str(tmp_path), "--ndjson"])
+    assert result.exit_code == 0
+    lines = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    assert lines[0]["schema_version"] == "1.0"
+    assert "summary" in lines[1]
+    assert "item" in lines[2]
+
+
+def test_scan_failure_plain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("disk on fire")
+
+    monkeypatch.setattr(main, "_run_scan", boom)
+    result = runner.invoke(main.app, ["scan", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "Scan failed" in result.stdout
+
+
+def test_scan_failure_json_is_quiet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("disk on fire")
+
+    monkeypatch.setattr(main, "_run_scan", boom)
+    result = runner.invoke(main.app, ["scan", str(tmp_path), "--json"])
+    assert result.exit_code == 1
+    assert "Scan failed" not in result.stdout
+
+
+def test_cleanup_preview_actions_available(tmp_path: Path, fake_scan: ScanResult):
+    result = runner.invoke(main.app, ["cleanup", str(tmp_path), "--preview"])
+    assert result.exit_code == 3
+    assert "Cleanup Preview" in result.stdout
+
+
+def test_cleanup_preview_nothing_to_do(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main, "_run_scan", lambda *args, **kwargs: _result(tmp_path, items=()))
+    result = runner.invoke(main.app, ["cleanup", str(tmp_path), "--preview"])
+    assert result.exit_code == 0
+    assert "No cleanup actions" in result.stdout
+
+
+def test_cleanup_json_preview(tmp_path: Path, fake_scan: ScanResult):
+    result = runner.invoke(main.app, ["cleanup", str(tmp_path), "--preview", "--json"])
+    assert result.exit_code == 3
+    payload = json.loads(result.stdout)
+    assert payload["recommendations"]
+
+
+def test_cleanup_executes_selected_actions(tmp_path: Path, fake_scan: ScanResult, monkeypatch: pytest.MonkeyPatch):
+    called = {}
+
+    def fake_execute(path, plan, policy_name):
+        called["path"] = path
+        called["actions"] = len(plan.actions)
+        called["policy"] = policy_name
+
+    monkeypatch.setattr(main, "_execute_selected_actions", fake_execute)
+    result = runner.invoke(main.app, ["cleanup", str(tmp_path), "--policy", "aggressive"])
+
+    assert result.exit_code == 0
+    assert called == {"path": tmp_path, "actions": 1, "policy": "aggressive"}
+
+
+def test_cleanup_permission_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    def boom(*args, **kwargs):
+        raise PermissionError
+
+    monkeypatch.setattr(main, "_run_scan", boom)
+    result = runner.invoke(main.app, ["cleanup", str(tmp_path)])
+    assert result.exit_code == 4
+
+
+def test_cleanup_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("nope")
+
+    monkeypatch.setattr(main, "_run_scan", boom)
+    result = runner.invoke(main.app, ["cleanup", str(tmp_path)])
+    assert result.exit_code == 1
+
+
+def test_report_writes_html_and_json(tmp_path: Path, fake_scan: ScanResult):
+    html_path = tmp_path / "report.html"
+    json_path = tmp_path / "report.json"
+
+    result = runner.invoke(
+        main.app,
+        ["report", str(tmp_path), "--html", str(html_path), "--json", str(json_path)],
+    )
+
+    assert result.exit_code == 0
+    assert "<!DOCTYPE html>" in html_path.read_text(encoding="utf-8")
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["schema_version"] == "1.0"
+    assert payload["summary"]["total_items"] == 1
+
+
+def test_report_default_format_html(tmp_path: Path, fake_scan: ScanResult, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(main.app, ["report", str(tmp_path)])
+    assert result.exit_code == 0
+    assert (tmp_path / "report.html").exists()
+
+
+def test_report_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("nope")
+
+    monkeypatch.setattr(main, "_run_scan", boom)
+    result = runner.invoke(main.app, ["report", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "Report generation failed" in result.stdout
+
+
+def test_history_empty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    result = runner.invoke(main.app, ["history"])
+    assert result.exit_code == 0
+    assert "No history found" in result.stdout
+
+
+def test_history_json_empty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    result = runner.invoke(main.app, ["history", "--json"])
+    assert result.exit_code == 0
+    assert json.loads(result.stdout) == []
+
+
+def test_history_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    log_dir = tmp_path / ".devclean" / "history"
+    log_dir.mkdir(parents=True)
+    entry = {"timestamp": "2026-01-01T00:00:00Z", "freed_bytes": 100, "policy": "balanced", "mode": "EXECUTE"}
+    (log_dir / "2026-01-01.json").write_text(json.dumps(entry), encoding="utf-8")
+
+    plain = runner.invoke(main.app, ["history"])
+    assert plain.exit_code == 0
+    assert "2026-01-01" in plain.stdout
+
+    machine = runner.invoke(main.app, ["history", "--json"])
+    assert machine.exit_code == 0
+    assert json.loads(machine.stdout)[0]["policy"] == "balanced"
+
+
+def test_history_malformed_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    log_dir = tmp_path / ".devclean" / "history"
+    log_dir.mkdir(parents=True)
+    (log_dir / "broken.json").write_text("{not json", encoding="utf-8")
+    result = runner.invoke(main.app, ["history"])
+    assert result.exit_code == 1
+
+
+def test_undo_without_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    result = runner.invoke(main.app, ["undo"])
+    assert result.exit_code == 0
+    assert "Nothing to undo" in result.stdout
+
+
+def test_undo_restores_trash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    home = tmp_path / "home"
+    monkeypatch.setattr(Path, "home", lambda: home)
+    log_dir = home / ".devclean" / "history"
+    log_dir.mkdir(parents=True)
+
+    trash_file = tmp_path / "trash" / "file.txt"
+    trash_file.parent.mkdir()
+    trash_file.write_text("restored content")
+    original = tmp_path / "original" / "file.txt"
+
+    log = {
+        "policy": "balanced",
+        "mode": "EXECUTE",
+        "rollback": {
+            "trash_entries": [{"trash_path": str(trash_file), "original_path": str(original)}],
+        },
+    }
+    (log_dir / "log.json").write_text(json.dumps(log), encoding="utf-8")
+
+    result = runner.invoke(main.app, ["undo"])
+
+    assert result.exit_code == 0
+    assert original.read_text() == "restored content"
+    assert not trash_file.exists()
+
+
+def test_config_init_creates_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    config = tmp_path / ".devclean" / "config.toml"
+
+    first = runner.invoke(main.app, ["config-init"])
+    assert first.exit_code == 0
+    assert config.exists()
+
+    second = runner.invoke(main.app, ["config-init"])
+    assert second.exit_code == 0
+    assert "already exists" in second.stdout
+
+    forced = runner.invoke(main.app, ["config-init", "--force"])
+    assert forced.exit_code == 0
+    assert "Config generated" in forced.stdout
+
+
+def test_version_commands():
+    plain = runner.invoke(main.app, ["version"])
+    assert plain.exit_code == 0
+    assert "DevClean 1.1.0" in plain.stdout
+
+    verbose = runner.invoke(main.app, ["version", "--verbose"])
+    assert verbose.exit_code == 0
+    assert "Plugins Loaded" in verbose.stdout
+
+
+def test_explain_unknown_category_falls_back():
+    result = runner.invoke(main.app, ["explain", "not-a-real-category"])
+    assert result.exit_code == 0
+    assert "Not A Real Category" in result.stdout
+
+
+def test_diff_failure(tmp_path: Path):
+    result = runner.invoke(main.app, ["diff", str(tmp_path / "missing.json"), str(tmp_path / "other.json")])
+    assert result.exit_code == 1
+    assert "Diff failed" in result.stdout

@@ -76,9 +76,7 @@ def calculate_directory_size(
     return total_size
 
 
-def _traverse_directory_size(
-    path: Path, is_cancelled: Callable[[], bool]
-) -> tuple[int, bool]:
+def _traverse_directory_size(path: Path, is_cancelled: Callable[[], bool]) -> tuple[int, bool]:
     """Iteratively traverse ``path`` summing file sizes.
 
     Returns ``(total_size, cancelled)`` where ``cancelled`` is True if
@@ -100,9 +98,7 @@ def _traverse_directory_size(
             break
 
         current_dir = stack.pop()
-        size_added, dir_cancelled = _scan_directory_contents(
-            current_dir, is_cancelled, stack
-        )
+        size_added, dir_cancelled = _scan_directory_contents(current_dir, is_cancelled, stack)
         total_size += size_added
         if dir_cancelled:
             cancelled = True

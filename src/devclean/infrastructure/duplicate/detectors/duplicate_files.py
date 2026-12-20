@@ -30,10 +30,20 @@ class DuplicateFileDetector(Detector):
 
     # Common directories to skip during duplicate scan
     SKIP_DIRS = {
-        ".git", ".svn", ".hg",
-        "node_modules", ".venv", "venv", "__pycache__",
-        ".next", "dist", "build", "target",
-        ".pytest_cache", ".mypy_cache", ".hypothesis",
+        ".git",
+        ".svn",
+        ".hg",
+        "node_modules",
+        ".venv",
+        "venv",
+        "__pycache__",
+        ".next",
+        "dist",
+        "build",
+        "target",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".hypothesis",
     }
 
     @property
@@ -41,7 +51,7 @@ class DuplicateFileDetector(Detector):
         return "duplicate_files"
 
     def detect(self, context: ScanContext) -> Iterable[AuditItem]:
-        # Hash files by size first (quick filter), then by content
+        # Group files by size first (quick filter), then by content hash
         size_to_paths: dict[int, list[Path]] = {}
 
         for root in context.root_paths:
@@ -50,9 +60,17 @@ class DuplicateFileDetector(Detector):
             if not root.exists() or not root.is_dir():
                 continue
 
-            yield from self._scan_directory(root, context, size_to_paths)
+            self._scan_directory(root, context, size_to_paths)
 
-        # Now check files with the same size for content hash matches
+        hash_to_paths = self._hash_candidates(size_to_paths, context)
+        yield from self._yield_duplicates(hash_to_paths, context)
+
+    def _hash_candidates(
+        self,
+        size_to_paths: dict[int, list[Path]],
+        context: ScanContext,
+    ) -> dict[str, list[Path]]:
+        """Hash same-sized files and group them by content hash."""
         hash_to_paths: dict[str, list[Path]] = {}
 
         for _, paths in size_to_paths.items():
@@ -74,7 +92,10 @@ class DuplicateFileDetector(Detector):
                 except (PermissionError, FileNotFoundError, OSError):
                     continue
 
-        # Yield duplicates (all but the first occurrence in each group)
+        return hash_to_paths
+
+    def _yield_duplicates(self, hash_to_paths: dict[str, list[Path]], context: ScanContext) -> Iterable[AuditItem]:
+        """Yield one AuditItem per duplicate file, keeping the first as primary."""
         for file_hash, paths in hash_to_paths.items():
             if context.cancelled():
                 break
@@ -86,14 +107,11 @@ class DuplicateFileDetector(Detector):
             primary = paths[0]
             duplicates = paths[1:]
 
-            total_duplicate_size = sum(
-                p.stat().st_size for p in duplicates if p.exists()
-            )
+            total_duplicate_size = sum(p.stat().st_size for p in duplicates if p.exists())
 
             if total_duplicate_size == 0:
                 continue
 
-            # Yield one item per duplicate file, pointing to its path
             for dup_path in duplicates:
                 if not dup_path.exists():
                     continue
@@ -131,19 +149,28 @@ class DuplicateFileDetector(Detector):
                 for item in current.iterdir():
                     if context.cancelled():
                         break
-
-                    if item.is_symlink():
-                        continue
-
-                    if item.is_dir():
-                        if not context.settings.is_excluded_dir(item):
-                            stack.append(item)
-                    elif item.is_file():
-                        try:
-                            size = item.stat(follow_symlinks=False).st_size
-                            if size > 0:
-                                size_to_paths.setdefault(size, []).append(item)
-                        except (PermissionError, FileNotFoundError, OSError):
-                            continue
+                    self._collect_entry(item, context, stack, size_to_paths)
             except (PermissionError, FileNotFoundError, OSError):
                 continue
+
+    def _collect_entry(
+        self,
+        item: Path,
+        context: ScanContext,
+        stack: list[Path],
+        size_to_paths: dict[int, list[Path]],
+    ) -> None:
+        """Record a file's size or queue a directory for traversal."""
+        if item.is_symlink():
+            return
+
+        if item.is_dir():
+            if item.name not in self.SKIP_DIRS and not context.settings.is_excluded_dir(item):
+                stack.append(item)
+        elif item.is_file():
+            try:
+                size = item.stat(follow_symlinks=False).st_size
+                if size > 0:
+                    size_to_paths.setdefault(size, []).append(item)
+            except (PermissionError, FileNotFoundError, OSError):
+                return

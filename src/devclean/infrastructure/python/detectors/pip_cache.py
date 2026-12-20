@@ -28,7 +28,6 @@ class PipCacheDetector(Detector):
             size = calculate_directory_size(pip_cache_path, context.cancelled)
 
             if size > 0:
-
                 yield AuditItem(
                     path=pip_cache_path,
                     size_bytes=size,
@@ -36,5 +35,5 @@ class PipCacheDetector(Detector):
                     risk_level=RiskLevel.SAFE,
                     description="Pip package download cache",
                     confidence=ConfidenceLevel.VERIFIED,
-                    is_reclaimable=True
+                    is_reclaimable=True,
                 )

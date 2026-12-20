@@ -5,9 +5,12 @@ from devclean.domain.services.analyzer import Analyzer
 
 logger = logging.getLogger(__name__)
 
+
 class RegistryFrozenError(Exception):
     """Raised when attempting to modify a frozen registry."""
+
     pass
+
 
 class AnalyzerRegistry:
     def __init__(self) -> None:
@@ -38,12 +41,7 @@ class AnalyzerRegistry:
             raise RegistryFrozenError("Cannot load plugins after registry is frozen.")
 
         group = "devclean.analyzers"
-        try:
-            # Python 3.10+
-            eps = importlib.metadata.entry_points(group=group)
-        except TypeError:
-            # Fallback for < 3.10 if needed
-            eps = importlib.metadata.entry_points().get(group, [])
+        eps = importlib.metadata.entry_points(group=group)
 
         for ep in eps:
             try:

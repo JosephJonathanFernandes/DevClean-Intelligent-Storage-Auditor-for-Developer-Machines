@@ -8,6 +8,7 @@ from devclean.domain.enums.cleanup import CleanupOperation, RollbackStrategy
 @dataclass(frozen=True)
 class Recommendation:
     """Explains a finding and provides a recommended cleanup action."""
+
     title: str
     explanation: str
     safety_reason: str

@@ -32,7 +32,7 @@ class FilesystemDockerProvider(DockerProvider):
                             name=item.name,
                             path=item,
                             size_bytes=self._get_dir_size(item),
-                            last_modified=self.context.services.fs.modified_time(item)
+                            last_modified=self.context.services.fs.modified_time(item),
                         )
         except OSError:
             pass
@@ -53,5 +53,5 @@ class FilesystemDockerProvider(DockerProvider):
                 if self.context.services.fs.is_file(item):
                     total += self.context.services.fs.size(item)
         except Exception:
-            pass # Ignore permissions or network drop errors
+            pass  # Ignore permissions or network drop errors
         return total

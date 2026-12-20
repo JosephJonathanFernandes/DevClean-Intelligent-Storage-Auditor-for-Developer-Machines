@@ -19,13 +19,13 @@ class NodeAnalyzer(Analyzer):
         self._metadata = AnalyzerMetadata(
             name="node",
             category=Category.UNKNOWN,  # Individual items specify their own category
-            priority=15
+            priority=15,
         )
         self._detectors: list[Detector] = [
             NodeModulesDetector(),
             NPMCacheDetector(),
             PNPMStoreDetector(),
-            YarnCacheDetector()
+            YarnCacheDetector(),
         ]
 
     @property

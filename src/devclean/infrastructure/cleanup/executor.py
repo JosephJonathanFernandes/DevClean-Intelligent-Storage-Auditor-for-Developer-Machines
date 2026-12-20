@@ -60,32 +60,35 @@ class CleanupExecutor:
                 if not path.exists():
                     warnings.append(f"Idempotency: Path {path} already missing.")
 
-        return ValidationReport(
-            passed=len(errors) == 0,
-            warnings=tuple(warnings),
-            errors=tuple(errors)
-        )
+        return ValidationReport(passed=len(errors) == 0, warnings=tuple(warnings), errors=tuple(errors))
 
-    def execute(self, plan: CleanupPlan, mode: CleanupMode = CleanupMode.DRY_RUN, policy_name: str = "balanced") -> CleanupExecutionReport:
+    def execute(
+        self, plan: CleanupPlan, mode: CleanupMode = CleanupMode.DRY_RUN, policy_name: str = "balanced"
+    ) -> CleanupExecutionReport:
         start_time = time.time()
 
         # 1. Validation
         validation = self.validate(plan)
         if not validation.passed:
             return CleanupExecutionReport(
-                succeeded=0, failed=len(plan.actions), skipped=0,
-                total_freed_bytes=0, duration_ms=(time.time()-start_time)*1000,
-                results=tuple()
+                succeeded=0,
+                failed=len(plan.actions),
+                skipped=0,
+                total_freed_bytes=0,
+                duration_ms=(time.time() - start_time) * 1000,
+                results=tuple(),
             )
 
         if mode in (CleanupMode.DRY_RUN, CleanupMode.VERIFY_ONLY):
             # In dry-run, we assume success for everything validated
             duration_ms = (time.time() - start_time) * 1000
             return CleanupExecutionReport(
-                succeeded=len(plan.actions), failed=0, skipped=0,
+                succeeded=len(plan.actions),
+                failed=0,
+                skipped=0,
                 total_freed_bytes=plan.estimated_reclaimable_bytes,
                 duration_ms=duration_ms,
-                results=tuple()
+                results=tuple(),
             )
 
         # 2. Execution
@@ -99,10 +102,16 @@ class CleanupExecutor:
             executor = self.executors.get(operation)
 
             if not executor:
-                results.append(CleanupResult(
-                    action_id=action.id, success=False, freed_bytes=0, duration_ms=0.0,
-                    error=f"No executor for {operation}", rollback_available=False
-                ))
+                results.append(
+                    CleanupResult(
+                        action_id=action.id,
+                        success=False,
+                        freed_bytes=0,
+                        duration_ms=0.0,
+                        error=f"No executor for {operation}",
+                        rollback_available=False,
+                    )
+                )
                 failed += 1
                 continue
 
@@ -123,7 +132,7 @@ class CleanupExecutor:
             skipped=0,
             total_freed_bytes=total_freed,
             duration_ms=duration_ms,
-            results=tuple(results)
+            results=tuple(results),
         )
 
         # Collect trash map for rollback support

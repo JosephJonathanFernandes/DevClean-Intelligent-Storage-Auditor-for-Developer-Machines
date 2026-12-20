@@ -43,6 +43,7 @@ DEFAULT_SYSTEM_EXCLUDES: dict[Platform, tuple[str, ...]] = {
 @dataclass(frozen=True)
 class ScanSettings:
     """Configuration for the scan operation."""
+
     exclude_patterns: tuple[str, ...] = ()
     exclude_globs: tuple[str, ...] = ()
     include_hidden: bool = False
@@ -72,9 +73,14 @@ class ScanSettings:
         return self.is_excluded(path)
 
 
+def _never_cancelled() -> bool:
+    return False
+
+
 @dataclass(frozen=True)
 class ScanContext:
     """Explicit context provided to analyzers to avoid global state dependencies."""
+
     root_paths: tuple[Path, ...]
     settings: ScanSettings
     platform: Platform
@@ -84,19 +90,14 @@ class ScanContext:
     # ``cancelled`` is a callable check (backward compatible). ``cancellation_token``
     # is the newer, thread-safe CancellationToken. If both are given, ``cancelled``
     # takes precedence; if neither is given, cancellation is disabled.
-    cancelled: Callable[[], bool] | None = None
+    cancelled: Callable[[], bool] = _never_cancelled
     cancellation_token: CancellationToken | None = None
 
     def __post_init__(self) -> None:
-        # Ensure ``cancelled`` is always a callable for backward compatibility.
+        # When no explicit callable was supplied, wire cancellation to the token.
         # Analyzers access ``context.cancelled`` directly as a callable.
-        if self.cancelled is None:
-            if self.cancellation_token is not None:
-                object.__setattr__(
-                    self, "cancelled", self.cancellation_token.is_cancelled
-                )
-            else:
-                object.__setattr__(self, "cancelled", lambda: False)
+        if self.cancelled is _never_cancelled and self.cancellation_token is not None:
+            object.__setattr__(self, "cancelled", self.cancellation_token.is_cancelled)
 
     def is_cancelled(self) -> bool:
         """Return ``True`` if cancellation has been requested via either mechanism."""
@@ -125,11 +126,7 @@ class ScanContext:
         for part in path.parts:
             if part not in excludes:
                 continue
-            if (
-                self.platform == Platform.WINDOWS
-                and part in ("AppData", "LocalAppData")
-                and under_root
-            ):
+            if self.platform == Platform.WINDOWS and part in ("AppData", "LocalAppData") and under_root:
                 continue
             return True
         return False

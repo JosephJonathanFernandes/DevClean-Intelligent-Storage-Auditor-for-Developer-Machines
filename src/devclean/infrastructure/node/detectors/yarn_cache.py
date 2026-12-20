@@ -47,7 +47,7 @@ class YarnCacheDetector(Detector):
                         description="Yarn package cache",
                         confidence=ConfidenceLevel.VERIFIED,
                         is_reclaimable=True,
-                        metadata={"cache_type": "yarn"}
+                        metadata={"cache_type": "yarn"},
                     )
             except (PermissionError, FileNotFoundError):
                 continue

@@ -20,7 +20,6 @@ class AuditItem:
     description: str
     confidence: ConfidenceLevel
 
-
     last_modified: datetime | None = None
     owner: str | None = None
     metadata: Mapping[str, str | int | float | bool] = field(default_factory=dict, hash=False)

@@ -34,8 +34,4 @@ class ScanUseCase:
         stats = self._pipeline.statistics
         report = builder.build(duration_seconds=stats.scan_duration_seconds)
 
-        return ScanResult(
-            report=report,
-            statistics=stats,
-            analyzer_results=tuple(self._pipeline.results)
-        )
+        return ScanResult(report=report, statistics=stats, analyzer_results=tuple(self._pipeline.results))

@@ -18,7 +18,7 @@ class CondaDetector(Detector):
         candidates = [
             context.services.paths.user_profile / "miniconda3" / "envs",
             context.services.paths.user_profile / "anaconda3" / "envs",
-            context.services.paths.local_app_data / "conda" / "conda" / "envs"
+            context.services.paths.local_app_data / "conda" / "conda" / "envs",
         ]
 
         for base_path in candidates:
@@ -35,7 +35,6 @@ class CondaDetector(Detector):
 
                     size = calculate_directory_size(env_dir, context.cancelled)
 
-
                     yield AuditItem(
                         path=env_dir,
                         size_bytes=size,
@@ -43,7 +42,7 @@ class CondaDetector(Detector):
                         risk_level=RiskLevel.HIGH,
                         description=f"Conda Environment: {env_dir.name}",
                         confidence=ConfidenceLevel.VERIFIED,
-                        is_reclaimable=True
+                        is_reclaimable=True,
                     )
             except (PermissionError, FileNotFoundError):
                 continue

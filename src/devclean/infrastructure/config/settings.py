@@ -1,8 +1,12 @@
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-import tomllib
+try:  # Python 3.11+
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10
+    import tomli as tomllib  # type: ignore[import-not-found]
 
 
 class ValidationError(Exception):
@@ -17,6 +21,7 @@ VALID_FORMATS = ("html", "json")
 class ScanSettings:
     exclude: list[str] = field(default_factory=list)
     exclude_globs: list[str] = field(default_factory=list)
+    auto_exclude_system_dirs: bool = True
 
 
 @dataclass
@@ -48,24 +53,15 @@ class Settings:
 
         for index, pattern in enumerate(self.scan.exclude):
             if not isinstance(pattern, str) or not pattern.strip():
-                errors.append(
-                    f"scan.exclude[{index}] must be a non-empty string, "
-                    f"got {pattern!r}"
-                )
+                errors.append(f"scan.exclude[{index}] must be a non-empty string, got {pattern!r}")
 
         policy = self.cleanup.policy
         if policy not in VALID_POLICIES:
-            errors.append(
-                f"cleanup.policy must be one of {VALID_POLICIES}, "
-                f"got {policy!r}"
-            )
+            errors.append(f"cleanup.policy must be one of {VALID_POLICIES}, got {policy!r}")
 
         default_format = self.reports.default_format
         if default_format not in VALID_FORMATS:
-            errors.append(
-                f"reports.default_format must be one of {VALID_FORMATS}, "
-                f"got {default_format!r}"
-            )
+            errors.append(f"reports.default_format must be one of {VALID_FORMATS}, got {default_format!r}")
 
         if errors:
             raise ValidationError("; ".join(errors))
@@ -112,25 +108,23 @@ class Settings:
         return None
 
     @staticmethod
-    def _read_toml(config_path: Path) -> dict:
+    def _read_toml(config_path: Path) -> dict[str, Any]:
         with config_path.open("rb") as f:
-            return tomllib.load(f)
+            data: dict[str, Any] = tomllib.load(f)
+            return data
 
     @classmethod
     def _apply_toml(cls, settings: "Settings", data: dict) -> None:
         if "scan" in data:
             settings.scan.exclude = data["scan"].get("exclude", settings.scan.exclude)
-            settings.scan.exclude_globs = data["scan"].get(
-                "exclude_globs", settings.scan.exclude_globs
+            settings.scan.exclude_globs = data["scan"].get("exclude_globs", settings.scan.exclude_globs)
+            settings.scan.auto_exclude_system_dirs = data["scan"].get(
+                "auto_exclude_system_dirs", settings.scan.auto_exclude_system_dirs
             )
         if "cleanup" in data:
-            settings.cleanup.policy = data["cleanup"].get(
-                "policy", settings.cleanup.policy
-            )
+            settings.cleanup.policy = data["cleanup"].get("policy", settings.cleanup.policy)
         if "reports" in data:
-            settings.reports.default_format = data["reports"].get(
-                "default_format", settings.reports.default_format
-            )
+            settings.reports.default_format = data["reports"].get("default_format", settings.reports.default_format)
         if "profile" in data and isinstance(data["profile"], dict):
             # [profile.<name>] sections in config.toml
             settings.profiles = dict(data["profile"])
@@ -146,9 +140,11 @@ class Settings:
         env_exclude_globs = os.getenv("DEVCLEAN_EXCLUDE_GLOBS")
         if env_exclude_globs is not None:
             # e.g. "*.log,*.tmp,temp/*"
-            settings.scan.exclude_globs = [
-                x.strip() for x in env_exclude_globs.split(",") if x.strip()
-            ]
+            settings.scan.exclude_globs = [x.strip() for x in env_exclude_globs.split(",") if x.strip()]
+
+        env_auto_exclude = os.getenv("DEVCLEAN_AUTO_EXCLUDE_SYSTEM_DIRS")
+        if env_auto_exclude is not None:
+            settings.scan.auto_exclude_system_dirs = env_auto_exclude.strip().lower() not in ("0", "false", "no")
 
         env_policy = os.getenv("DEVCLEAN_POLICY")
         if env_policy:

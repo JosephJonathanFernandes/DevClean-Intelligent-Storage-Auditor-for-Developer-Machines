@@ -47,7 +47,7 @@ class PNPMStoreDetector(Detector):
                         description="pnpm global store",
                         confidence=ConfidenceLevel.VERIFIED,
                         is_reclaimable=True,
-                        metadata={"cache_type": "pnpm"}
+                        metadata={"cache_type": "pnpm"},
                     )
             except (PermissionError, FileNotFoundError):
                 continue

@@ -6,6 +6,7 @@ from typing import Protocol
 
 class PathResolver(Protocol):
     """Abstracts platform-specific path resolution."""
+
     @property
     def local_app_data(self) -> Path: ...
     @property
@@ -21,8 +22,10 @@ class PathResolver(Protocol):
 
     def expand_env_vars(self, path: str) -> Path: ...
 
+
 class FilesystemService(Protocol):
     """Abstracts filesystem operations for purity."""
+
     def exists(self, path: Path) -> bool: ...
     def is_file(self, path: Path) -> bool: ...
     def is_dir(self, path: Path) -> bool: ...
@@ -30,20 +33,26 @@ class FilesystemService(Protocol):
     def modified_time(self, path: Path) -> datetime: ...
     def read_text(self, path: Path) -> str: ...
 
+
 class ClockService(Protocol):
     """Abstracts time."""
+
     def now(self) -> datetime: ...
+
 
 class EnvironmentService(Protocol):
     """Abstracts environment variables."""
+
     def get(self, key: str, default: str | None = None) -> str | None: ...
     def get_all(self) -> Mapping[str, str]: ...
+
 
 class PlatformServices(Protocol):
     """
     Provides all platform dependencies for detectors.
     This replaces direct usage of os, sys, time, and pathlib for pure domain logic.
     """
+
     @property
     def paths(self) -> PathResolver: ...
 

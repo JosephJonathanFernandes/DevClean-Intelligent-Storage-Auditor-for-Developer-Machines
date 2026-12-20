@@ -17,7 +17,7 @@ class CleanupPlanner:
             RiskLevel.SAFE: 0,
             RiskLevel.LOW: 0,
             RiskLevel.MODERATE: 0,
-            RiskLevel.HIGH: 0
+            RiskLevel.HIGH: 0,
         }
 
         for decision in decisions:
@@ -33,11 +33,7 @@ class CleanupPlanner:
             # Check if confirmation is required
             requires_confirmation = item.risk_level in policy.require_confirmation_for_risks
 
-            action = CleanupAction(
-                id=uuid.uuid4(),
-                decision=decision,
-                requires_confirmation=requires_confirmation
-            )
+            action = CleanupAction(id=uuid.uuid4(), decision=decision, requires_confirmation=requires_confirmation)
 
             actions.append(action)
             estimated_reclaimable += item.size_bytes
@@ -47,5 +43,5 @@ class CleanupPlanner:
             id=uuid.uuid4(),
             actions=tuple(actions),
             estimated_reclaimable_bytes=estimated_reclaimable,
-            risk_summary=risk_summary
+            risk_summary=risk_summary,
         )

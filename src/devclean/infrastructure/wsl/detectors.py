@@ -24,11 +24,7 @@ class WSLDistroDetector(Detector):
                 risk_level=RiskLevel.HIGH,
                 description=f"WSL Distribution Disk: {distro.name}",
                 confidence=ConfidenceLevel.VERIFIED,
-                is_reclaimable=False, # We never auto-delete WSL VMs
+                is_reclaimable=False,  # We never auto-delete WSL VMs
                 last_modified=distro.last_modified,
-                metadata={
-                    "distribution": distro.name,
-                    "disk_type": "ext4.vhdx"
-                },
-
+                metadata={"distribution": distro.name, "disk_type": "ext4.vhdx"},
             )

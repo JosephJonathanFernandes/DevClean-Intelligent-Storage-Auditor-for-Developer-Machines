@@ -13,6 +13,7 @@ class DiffResult:
     changed_decreased_count: int
     categories: dict[str, int]
 
+
 class ReportDiffer:
     def diff(self, before: dict[str, Any], after: dict[str, Any]) -> DiffResult:
         schema_b = before.get("schema_version")
@@ -24,8 +25,13 @@ class ReportDiffer:
         if not schema_b:
             raise ValueError("Invalid report: missing schema_version")
 
-        items_b = {item["id"]: item for item in before.get("items", [])}
-        items_a = {item["id"]: item for item in after.get("items", [])}
+        # Match findings by their filesystem path (stable across scans) rather
+        # than the per-scan UUID, which changes on every invocation.
+        def key(item: dict[str, Any]) -> str:
+            return str(item.get("path") or item.get("id"))
+
+        items_b = {key(item): item for item in before.get("items", [])}
+        items_a = {key(item): item for item in after.get("items", [])}
 
         reclaimed_bytes = 0
         removed_count = 0
@@ -69,5 +75,5 @@ class ReportDiffer:
             new_bytes=new_bytes,
             changed_increased_count=changed_increased,
             changed_decreased_count=changed_decreased,
-            categories=categories
+            categories=categories,
         )

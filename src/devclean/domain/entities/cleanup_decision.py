@@ -8,6 +8,7 @@ from devclean.domain.enums.recommendation_reason import RecommendationReason
 @dataclass(frozen=True)
 class CleanupDecision:
     """Represents a finalized decision to recommend an item for cleanup, with explanation provenance."""
+
     item: AuditItem
     recommendation: Recommendation
     priority_score: float

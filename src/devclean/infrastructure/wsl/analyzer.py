@@ -10,15 +10,9 @@ from .detectors import WSLDistroDetector
 
 
 class WSLAnalyzer(Analyzer):
-    def __init__(self):
-        self._metadata = AnalyzerMetadata(
-            name="wsl",
-            category=Category.SYSTEM_CACHE,
-            priority=25
-        )
-        self._detectors: list[Detector] = [
-            WSLDistroDetector()
-        ]
+    def __init__(self) -> None:
+        self._metadata = AnalyzerMetadata(name="wsl", category=Category.SYSTEM_CACHE, priority=25)
+        self._detectors: list[Detector] = [WSLDistroDetector()]
 
     @property
     def metadata(self) -> AnalyzerMetadata:

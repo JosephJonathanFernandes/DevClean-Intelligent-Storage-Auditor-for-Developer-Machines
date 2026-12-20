@@ -11,20 +11,20 @@ from devclean.domain.enums.risk_level import RiskLevel
 
 
 class RecommendationRule(Protocol):
-    def applies(self, item: AuditItem) -> bool:
-        ...
+    def applies(self, item: AuditItem) -> bool: ...
 
-    def recommend(self, item: AuditItem) -> Recommendation:
-        ...
+    def recommend(self, item: AuditItem) -> Recommendation: ...
 
-    def score(self, item: AuditItem) -> tuple[float, dict[str, float]]:
-        ...
+    def score(self, item: AuditItem) -> tuple[float, dict[str, float]]: ...
 
-    def reason(self, item: AuditItem) -> RecommendationReason:
-        ...
+    def reason(self, item: AuditItem) -> RecommendationReason: ...
+
 
 # Base Rule class to provide standard scoring logic
 class BaseRecommendationRule:
+    def recommend(self, item: AuditItem) -> Recommendation:
+        raise NotImplementedError
+
     def score(self, item: AuditItem) -> tuple[float, dict[str, float]]:
         score = 0.0
         breakdown = {}
@@ -94,14 +94,18 @@ class PipCacheRule(BaseRecommendationRule):
     def recommend(self, item: AuditItem) -> Recommendation:
         return Recommendation(
             title="Purge pip download cache",
-            explanation="This cache stores downloaded package archives. Deleting it will not uninstall installed Python packages.",
+            explanation=(
+                "This cache stores downloaded package archives. "
+                "Deleting it will not uninstall installed Python packages."
+            ),
             safety_reason="Contains downloaded package archives only. Installed packages are not affected.",
             rollback=RollbackStrategy.REGENERATES_AUTOMATICALLY,
             operation=CleanupOperation.PURGE_CACHE,
             rollback_notes="Cache will regenerate automatically when downloading new packages.",
             command="python -m pip cache purge",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
+
 
 class VirtualenvRule(BaseRecommendationRule):
     def applies(self, item: AuditItem) -> bool:
@@ -115,8 +119,9 @@ class VirtualenvRule(BaseRecommendationRule):
             rollback=RollbackStrategy.REQUIRES_MANUAL_RESTORE,
             rollback_notes="Must run `python -m venv` and `pip install -r requirements.txt` to restore.",
             files_affected=(item.path,),
-            operation=CleanupOperation.DELETE_DIRECTORY
+            operation=CleanupOperation.DELETE_DIRECTORY,
         )
+
 
 class CondaRule(BaseRecommendationRule):
     def applies(self, item: AuditItem) -> bool:
@@ -131,8 +136,9 @@ class CondaRule(BaseRecommendationRule):
             rollback_notes="Must re-run `conda env create` to restore.",
             command=f"conda env remove -n {item.path.name}",
             files_affected=(item.path,),
-            operation=CleanupOperation.DELETE_DIRECTORY
+            operation=CleanupOperation.DELETE_DIRECTORY,
         )
+
 
 class PythonInstallationRule(BaseRecommendationRule):
     def applies(self, item: AuditItem) -> bool:
@@ -144,17 +150,24 @@ class PythonInstallationRule(BaseRecommendationRule):
         primary = item.metadata.get("primary_path", "")
 
         title = "Remove duplicate Python installation" if is_duplicate else "Uninstall Python"
-        explanation = f"Potential duplicate of Python {version} located at {primary}." if is_duplicate else f"Python {version} installation."
+        explanation = (
+            f"Potential duplicate of Python {version} located at {primary}."
+            if is_duplicate
+            else f"Python {version} installation."
+        )
 
         return Recommendation(
             title=title,
             explanation=explanation,
-            safety_reason="Removing a Python installation will break any scripts or virtual environments that depend on it.",
+            safety_reason=(
+                "Removing a Python installation will break any scripts or virtual environments that depend on it."
+            ),
             rollback=RollbackStrategy.REQUIRES_MANUAL_RESTORE,
             rollback_notes="Must re-run the Python installer.",
             files_affected=(item.path,),
-            operation=CleanupOperation.DELETE_DIRECTORY
+            operation=CleanupOperation.DELETE_DIRECTORY,
         )
+
 
 class ChromeAIModelRule(BaseRecommendationRule):
     def applies(self, item: AuditItem) -> bool:
@@ -164,12 +177,15 @@ class ChromeAIModelRule(BaseRecommendationRule):
         return Recommendation(
             title="Delete Chrome AI Models",
             explanation="Chrome automatically downloads on-device AI models for features like Help Me Write.",
-            safety_reason="Safe to delete. Chrome will re-download the models in the background if the features are used again.",
+            safety_reason=(
+                "Safe to delete. Chrome will re-download the models in the background if the features are used again."
+            ),
             operation=CleanupOperation.DELETE_DIRECTORY,
             rollback=RollbackStrategy.REGENERATES_AUTOMATICALLY,
             rollback_notes="Chrome automatically manages these.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
+
 
 class ChromeCacheRule(BaseRecommendationRule):
     def applies(self, item: AuditItem) -> bool:
@@ -183,8 +199,9 @@ class ChromeCacheRule(BaseRecommendationRule):
             operation=CleanupOperation.DELETE_DIRECTORY,
             rollback=RollbackStrategy.REGENERATES_AUTOMATICALLY,
             rollback_notes="Websites may load slightly slower the next time you visit them.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
+
 
 class ChromeProfileRule(BaseRecommendationRule):
     def applies(self, item: AuditItem) -> bool:
@@ -194,12 +211,15 @@ class ChromeProfileRule(BaseRecommendationRule):
         return Recommendation(
             title="Delete Chrome Profile",
             explanation=f"User profile directory: {item.path.name}.",
-            safety_reason="Deleting this will remove all browsing history, bookmarks, passwords, and extensions for this profile.",
+            safety_reason=(
+                "Deleting this will remove all browsing history, bookmarks, passwords, and extensions for this profile."
+            ),
             operation=CleanupOperation.DELETE_DIRECTORY,
             rollback=RollbackStrategy.NO_ROLLBACK_AVAILABLE,
             rollback_notes="Data cannot be recovered unless it was synced to a Google account.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
+
 
 class DockerVolumeRule(BaseRecommendationRule):
     def applies(self, item: AuditItem) -> bool:
@@ -214,8 +234,9 @@ class DockerVolumeRule(BaseRecommendationRule):
             rollback=RollbackStrategy.REQUIRES_MANUAL_RESTORE,
             safety_reason="If this volume contains a database, deleting it will result in permanent data loss.",
             command=f"docker volume rm {vol_name}",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
+
 
 class DockerBuildCacheRule(BaseRecommendationRule):
     def applies(self, item: AuditItem) -> bool:
@@ -229,8 +250,9 @@ class DockerBuildCacheRule(BaseRecommendationRule):
             rollback=RollbackStrategy.REGENERATES_AUTOMATICALLY,
             safety_reason="Build caches will automatically regenerate on the next docker build.",
             command="docker builder prune -a -f",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
+
 
 class SystemCacheRule(BaseRecommendationRule):
     def applies(self, item: AuditItem) -> bool:
@@ -243,7 +265,7 @@ class SystemCacheRule(BaseRecommendationRule):
             operation=CleanupOperation.DELETE_DIRECTORY,
             rollback=RollbackStrategy.REQUIRES_MANUAL_RESTORE,
             safety_reason="Deleting this file will destroy the VM or backend.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
 
 
@@ -256,21 +278,20 @@ class NodeModulesRule(BaseRecommendationRule):
         title = "Remove project node_modules" if has_pkg else "Remove orphaned node_modules"
         explanation = (
             "Node.js dependencies installed locally. Can be restored with `npm install`."
-            if has_pkg else
-            "Node.js dependencies with no associated package.json. Likely orphaned."
+            if has_pkg
+            else "Node.js dependencies with no associated package.json. Likely orphaned."
         )
         return Recommendation(
             title=title,
             explanation=explanation,
             safety_reason=(
-                "Safe to delete. Dependencies can be reinstalled with npm install / "
-                "yarn install / pnpm install."
+                "Safe to delete. Dependencies can be reinstalled with npm install / yarn install / pnpm install."
             ),
             rollback=RollbackStrategy.REQUIRES_REDOWNLOAD,
             operation=CleanupOperation.DELETE_DIRECTORY,
             command="npm install",
             rollback_notes="Run `npm install` in the project directory to restore dependencies.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
 
 
@@ -287,7 +308,7 @@ class NPMCacheRule(BaseRecommendationRule):
             operation=CleanupOperation.PURGE_CACHE,
             command="npm cache clean --force",
             rollback_notes="Cache regenerates on next package install.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
 
 
@@ -304,7 +325,7 @@ class PNPMStoreRule(BaseRecommendationRule):
             operation=CleanupOperation.DELETE_DIRECTORY,
             command="pnpm store prune",
             rollback_notes="Run `pnpm install` to restore packages.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
 
 
@@ -321,7 +342,7 @@ class YarnCacheRule(BaseRecommendationRule):
             operation=CleanupOperation.PURGE_CACHE,
             command="yarn cache clean",
             rollback_notes="Cache regenerates on next package install.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
 
 
@@ -333,14 +354,11 @@ class DuplicateFileRule(BaseRecommendationRule):
         original = item.metadata.get("original_path", "unknown")
         return Recommendation(
             title=f"Remove duplicate file: {item.path.name}",
-            explanation=(
-                f"Identical content already exists at {original}. "
-                "This copy can be safely deleted."
-            ),
+            explanation=(f"Identical content already exists at {original}. This copy can be safely deleted."),
             safety_reason="Original file is preserved; only the duplicate is removed.",
             rollback=RollbackStrategy.NO_ROLLBACK_AVAILABLE,
             operation=CleanupOperation.DELETE_FILE,
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
 
 
@@ -357,7 +375,7 @@ class GoModuleCacheRule(BaseRecommendationRule):
             operation=CleanupOperation.DELETE_DIRECTORY,
             command="go clean -modcache",
             rollback_notes="Run `go mod download` to restore modules.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
 
 
@@ -374,7 +392,7 @@ class RustCargoCacheRule(BaseRecommendationRule):
             operation=CleanupOperation.DELETE_DIRECTORY,
             command="cargo cache clean",
             rollback_notes="Run `cargo build` to restore crates.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
 
 
@@ -391,7 +409,7 @@ class DotNetNuGetCacheRule(BaseRecommendationRule):
             operation=CleanupOperation.DELETE_DIRECTORY,
             command="dotnet locals clear all",
             rollback_notes="Run `dotnet restore` to restore packages.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
 
 
@@ -406,7 +424,7 @@ class JetBrainsCacheRule(BaseRecommendationRule):
             safety_reason="Safe to delete; IDE will re-index on next launch.",
             rollback=RollbackStrategy.REGENERATES_AUTOMATICALLY,
             operation=CleanupOperation.DELETE_DIRECTORY,
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
 
 
@@ -421,10 +439,11 @@ class DefaultRule(BaseRecommendationRule):
             operation=CleanupOperation.DELETE_DIRECTORY if item.path.is_dir() else CleanupOperation.DELETE_FILE,
             rollback=RollbackStrategy.REQUIRES_MANUAL_RESTORE,
             safety_reason="Default operation.",
-            files_affected=(item.path,)
+            files_affected=(item.path,),
         )
 
-ALL_RULES = [
+
+ALL_RULES: list[RecommendationRule] = [
     PipCacheRule(),
     VirtualenvRule(),
     CondaRule(),
