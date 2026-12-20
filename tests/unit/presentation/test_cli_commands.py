@@ -1,15 +1,22 @@
 import json
+import uuid
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
+from devclean.application.cleanup.planner import CleanupPlanner
+from devclean.application.cleanup.recommendation_engine import RecommendationEngine
 from devclean.domain.entities.audit_item import AuditItem
 from devclean.domain.entities.audit_report import AuditReport
+from devclean.domain.entities.cleanup_plan import CleanupPlan
+from devclean.domain.entities.cleanup_policy import BalancedPolicy
+from devclean.domain.entities.cleanup_result import CleanupExecutionReport
 from devclean.domain.entities.scan_result import ScanResult
 from devclean.domain.entities.scan_statistics import ScanStatistics
 from devclean.domain.entities.scan_summary import ScanSummary
 from devclean.domain.enums.category import Category
+from devclean.domain.enums.cleanup import CleanupMode
 from devclean.domain.enums.confidence_level import ConfidenceLevel
 from devclean.domain.enums.risk_level import RiskLevel
 from devclean.presentation.cli import main
@@ -117,16 +124,17 @@ def test_cleanup_json_preview(tmp_path: Path, fake_scan: ScanResult):
 def test_cleanup_executes_selected_actions(tmp_path: Path, fake_scan: ScanResult, monkeypatch: pytest.MonkeyPatch):
     called = {}
 
-    def fake_execute(path, plan, policy_name):
+    def fake_execute(path, plan, policy_name, assume_yes=False):
         called["path"] = path
         called["actions"] = len(plan.actions)
         called["policy"] = policy_name
+        called["assume_yes"] = assume_yes
 
     monkeypatch.setattr(main, "_execute_selected_actions", fake_execute)
     result = runner.invoke(main.app, ["cleanup", str(tmp_path), "--policy", "aggressive"])
 
     assert result.exit_code == 0
-    assert called == {"path": tmp_path, "actions": 1, "policy": "aggressive"}
+    assert called == {"path": tmp_path, "actions": 1, "policy": "aggressive", "assume_yes": False}
 
 
 def test_cleanup_permission_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -290,3 +298,83 @@ def test_diff_failure(tmp_path: Path):
     result = runner.invoke(main.app, ["diff", str(tmp_path / "missing.json"), str(tmp_path / "other.json")])
     assert result.exit_code == 1
     assert "Diff failed" in result.stdout
+
+
+def _plan(tmp_path: Path) -> CleanupPlan:
+    result = _result(tmp_path)
+    decisions = RecommendationEngine().generate_recommendations(result.report)
+    return CleanupPlanner().create_plan(decisions, BalancedPolicy)
+
+
+class FakeExecutor:
+    instances: list["FakeExecutor"] = []
+
+    def __init__(self, allowed_roots):
+        self.allowed_roots = allowed_roots
+        self.calls = []
+        FakeExecutor.instances.append(self)
+
+    def execute(self, plan, mode, policy_name):
+        self.calls.append((plan, mode, policy_name))
+        return CleanupExecutionReport(
+            succeeded=1,
+            failed=0,
+            skipped=0,
+            total_freed_bytes=1024,
+            duration_ms=1.0,
+            results=(),
+        )
+
+
+def test_cleanup_yes_flag_forwarded(tmp_path: Path, fake_scan: ScanResult, monkeypatch: pytest.MonkeyPatch):
+    seen = {}
+
+    def fake_execute(path, plan, policy_name, assume_yes=False):
+        seen.update(path=path, assume_yes=assume_yes)
+
+    monkeypatch.setattr(main, "_execute_selected_actions", fake_execute)
+    result = runner.invoke(main.app, ["cleanup", str(tmp_path), "--yes"])
+
+    assert result.exit_code == 0
+    assert seen == {"path": tmp_path, "assume_yes": True}
+
+
+def test_execute_selected_actions_yes_skips_prompts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    plan = _plan(tmp_path)
+    shown = {}
+    monkeypatch.setattr(main, "CleanupExecutor", FakeExecutor)
+    monkeypatch.setattr(main.presenter, "prompt_interactive_selection", lambda actions: pytest.fail("prompted"))
+    monkeypatch.setattr(main.presenter, "prompt_confirmation", lambda *args: pytest.fail("prompted"))
+    monkeypatch.setattr(main.presenter, "show_execution_results", lambda **kwargs: shown.update(kwargs))
+
+    main._execute_selected_actions(tmp_path, plan, "balanced", assume_yes=True)
+
+    executor = FakeExecutor.instances[-1]
+    assert executor.allowed_roots == (tmp_path,)
+    assert executor.calls[0][1] == CleanupMode.EXECUTE
+    assert executor.calls[0][2] == "balanced"
+    assert shown == {"success_count": 1, "failure_count": 0, "bytes_freed": 1024}
+
+
+def test_execute_selected_actions_empty_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    plan = _plan(tmp_path)
+    monkeypatch.setattr(main.presenter, "prompt_interactive_selection", lambda actions: [])
+    monkeypatch.setattr(main, "CleanupExecutor", lambda **kwargs: pytest.fail("executed"))
+
+    main._execute_selected_actions(tmp_path, plan, "balanced")
+
+
+def test_execute_selected_actions_declined_confirmation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    plan = _plan(tmp_path)
+    monkeypatch.setattr(main.presenter, "prompt_interactive_selection", lambda actions: list(actions))
+    monkeypatch.setattr(main.presenter, "prompt_confirmation", lambda plan, actions: False)
+    monkeypatch.setattr(main, "CleanupExecutor", lambda **kwargs: pytest.fail("executed"))
+
+    main._execute_selected_actions(tmp_path, plan, "balanced")
+
+
+def test_execute_selected_actions_yes_with_empty_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    plan = CleanupPlan(id=uuid.uuid4(), actions=(), estimated_reclaimable_bytes=0, risk_summary={})
+    monkeypatch.setattr(main, "CleanupExecutor", lambda **kwargs: pytest.fail("executed"))
+
+    main._execute_selected_actions(tmp_path, plan, "balanced", assume_yes=True)

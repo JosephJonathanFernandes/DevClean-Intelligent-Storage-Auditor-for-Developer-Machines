@@ -127,7 +127,7 @@ devclean report --html report.html
 devclean cleanup --preview
 if [ $? -eq 3 ]; then
     echo "Cleanup actions are available. Triggering automated execution..."
-    devclean cleanup --policy aggressive
+    devclean cleanup --policy aggressive --yes
 fi
 ```
 

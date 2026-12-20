@@ -168,11 +168,22 @@ def _emit_cleanup_result(
     raise typer.Exit(code=ExitCode.SUCCESS)
 
 
-def _execute_selected_actions(path: Path, plan: CleanupPlan, policy_name: str) -> None:
-    selected_actions = presenter.prompt_interactive_selection(plan.actions)
+def _execute_selected_actions(
+    path: Path,
+    plan: CleanupPlan,
+    policy_name: str,
+    assume_yes: bool = False,
+) -> None:
+    if assume_yes:
+        selected_actions = list(plan.actions)
+    else:
+        selected_actions = presenter.prompt_interactive_selection(plan.actions)
+        if not selected_actions:
+            return
+        if not presenter.prompt_confirmation(plan, selected_actions):
+            return
+
     if not selected_actions:
-        return
-    if not presenter.prompt_confirmation(plan, selected_actions):
         return
 
     executor = CleanupExecutor(allowed_roots=(path,))
@@ -231,6 +242,7 @@ def cleanup(
     policy_name: str = typer.Option("", "--policy", help="Policy to use: conservative, balanced, aggressive"),
     json_fmt: bool = typer.Option(False, "--json", help="Output machine-readable JSON"),
     ndjson_fmt: bool = typer.Option(False, "--ndjson", help="Output streaming NDJSON"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Execute all planned actions without prompts"),
 ) -> None:
     """Run a scan and interactively clean up space."""
     try:
@@ -263,7 +275,7 @@ def cleanup(
                 raise typer.Exit(code=ExitCode.CLEANUP_ACTIONS_AVAILABLE)
             raise typer.Exit(code=ExitCode.SUCCESS)
 
-        _execute_selected_actions(path, plan, selected_policy_name)
+        _execute_selected_actions(path, plan, selected_policy_name, assume_yes=yes)
         raise typer.Exit(code=ExitCode.SUCCESS)
 
     except typer.Exit:
