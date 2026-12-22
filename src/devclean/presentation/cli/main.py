@@ -18,6 +18,7 @@ from devclean.domain.entities.cleanup_plan import CleanupPlan
 from devclean.domain.entities.cleanup_policy import AggressivePolicy, BalancedPolicy, CleanupPolicy, ConservativePolicy
 from devclean.domain.entities.scan_context import ScanContext, ScanSettings
 from devclean.domain.entities.scan_result import ScanResult
+from devclean.domain.entities.scan_summary import ScanSummary
 from devclean.domain.enums.cleanup import CleanupMode
 from devclean.domain.services.cancellation_token import CancellationToken
 from devclean.infrastructure.chrome.analyzer import ChromeAnalyzer
@@ -108,10 +109,15 @@ def _install_signal_handlers(cancel_token: CancellationToken) -> None:
         signal.signal(signal.SIGTERM, _handle_signal)
 
 
-def _build_scan_context(path: Path, cancel_token: CancellationToken) -> ScanContext:
+def _build_scan_context(
+    path: Path,
+    cancel_token: CancellationToken,
+    exclude: tuple[str, ...] = (),
+    exclude_globs: tuple[str, ...] = (),
+) -> ScanContext:
     scan_settings = ScanSettings(
-        exclude_patterns=tuple(settings.scan.exclude),
-        exclude_globs=tuple(settings.scan.exclude_globs),
+        exclude_patterns=tuple(settings.scan.exclude) + exclude,
+        exclude_globs=tuple(settings.scan.exclude_globs) + exclude_globs,
         auto_exclude_system_dirs=settings.scan.auto_exclude_system_dirs,
     )
     return ScanContext(
@@ -129,11 +135,13 @@ def _run_scan(
     progress: ProgressSubscriber,
     cancel_token: CancellationToken,
     show_progress: bool,
+    exclude: tuple[str, ...] = (),
+    exclude_globs: tuple[str, ...] = (),
 ) -> ScanResult:
     registry = _build_pipeline(event_bus)
     pipeline = AnalyzerPipeline(registry, event_bus)
     use_case = ScanUseCase(pipeline)
-    context = _build_scan_context(path, cancel_token)
+    context = _build_scan_context(path, cancel_token, exclude=exclude, exclude_globs=exclude_globs)
     if show_progress:
         with progress.run():
             return use_case.execute(context)
@@ -206,6 +214,8 @@ def scan(
     path: Path = typer.Argument(Path.home(), help="The root path to scan"),
     json_fmt: bool = typer.Option(False, "--json", help="Output machine-readable JSON"),
     ndjson_fmt: bool = typer.Option(False, "--ndjson", help="Output streaming NDJSON"),
+    exclude: list[str] = typer.Option([], "--exclude", help="Additional exclude pattern (repeatable)"),
+    exclude_glob: list[str] = typer.Option([], "--exclude-glob", help="Additional exclude glob (repeatable)"),
 ) -> None:
     """Scan the system for reclaimable space."""
     try:
@@ -218,7 +228,15 @@ def scan(
         if show_progress:
             event_bus.subscribe_all(progress.handle)
 
-        result = _run_scan(path, event_bus, progress, cancel_token, show_progress)
+        result = _run_scan(
+            path,
+            event_bus,
+            progress,
+            cancel_token,
+            show_progress,
+            exclude=tuple(exclude),
+            exclude_globs=tuple(exclude_glob),
+        )
 
         if json_fmt or ndjson_fmt:
             _handle_json_output({"summary": result.report.summary, "items": result.report.items}, json_fmt, ndjson_fmt)
@@ -243,6 +261,8 @@ def cleanup(
     json_fmt: bool = typer.Option(False, "--json", help="Output machine-readable JSON"),
     ndjson_fmt: bool = typer.Option(False, "--ndjson", help="Output streaming NDJSON"),
     yes: bool = typer.Option(False, "--yes", "-y", help="Execute all planned actions without prompts"),
+    exclude: list[str] = typer.Option([], "--exclude", help="Additional exclude pattern (repeatable)"),
+    exclude_glob: list[str] = typer.Option([], "--exclude-glob", help="Additional exclude glob (repeatable)"),
 ) -> None:
     """Run a scan and interactively clean up space."""
     try:
@@ -257,7 +277,15 @@ def cleanup(
         if show_progress:
             event_bus.subscribe_all(progress.handle)
 
-        result = _run_scan(path, event_bus, progress, cancel_token, show_progress)
+        result = _run_scan(
+            path,
+            event_bus,
+            progress,
+            cancel_token,
+            show_progress,
+            exclude=tuple(exclude),
+            exclude_globs=tuple(exclude_glob),
+        )
 
         engine = RecommendationEngine()
         decisions = engine.generate_recommendations(result.report)
@@ -295,6 +323,8 @@ def report(
     path: Path = typer.Argument(Path.home(), help="The root path to scan"),
     html: str = typer.Option("", "--html", help="Path to save HTML report"),
     json_out: str = typer.Option("", "--json", help="Path to save JSON report"),
+    exclude: list[str] = typer.Option([], "--exclude", help="Additional exclude pattern (repeatable)"),
+    exclude_glob: list[str] = typer.Option([], "--exclude-glob", help="Additional exclude glob (repeatable)"),
 ) -> None:
     """Generate reports of findings."""
     try:
@@ -313,7 +343,15 @@ def report(
         _install_signal_handlers(cancel_token)
         event_bus.subscribe_all(progress.handle)
 
-        result = _run_scan(path, event_bus, progress, cancel_token, show_progress=True)
+        result = _run_scan(
+            path,
+            event_bus,
+            progress,
+            cancel_token,
+            show_progress=True,
+            exclude=tuple(exclude),
+            exclude_globs=tuple(exclude_glob),
+        )
 
         engine = RecommendationEngine()
         decisions = engine.generate_recommendations(result.report)
@@ -353,6 +391,7 @@ def report(
 @app.command()
 def history(
     json_fmt: bool = typer.Option(False, "--json", help="Output machine-readable JSON"),
+    limit: int = typer.Option(0, "--limit", "-n", help="Show at most N entries (0 = all)"),
 ) -> None:
     """View past cleanup executions from the audit log."""
     try:
@@ -364,9 +403,13 @@ def history(
                 presenter.console.print("No history found.")
             raise typer.Exit(code=ExitCode.SUCCESS)
 
+        log_files = sorted(log_dir.glob("*.json"), reverse=True)
+        if limit > 0:
+            log_files = log_files[:limit]
+
         entries = []
         parsed = []
-        for log_file in sorted(log_dir.glob("*.json"), reverse=True):
+        for log_file in log_files:
             content = log_file.read_text(encoding="utf-8")
             entries.append(content)
             parsed.append(json.loads(content))
@@ -644,97 +687,93 @@ def doctor() -> None:
     raise typer.Exit(code=ExitCode.SUCCESS)
 
 
+def _summary_delta(summary: ScanSummary, previous: ScanSummary | None) -> dict[str, int] | None:
+    if previous is None:
+        return None
+    return {
+        "items": summary.total_items - previous.total_items,
+        "total_size_bytes": summary.total_size_bytes - previous.total_size_bytes,
+        "reclaimable_size_bytes": summary.reclaimable_size_bytes - previous.reclaimable_size_bytes,
+    }
+
+
+def _signed_bytes(value: int) -> str:
+    prefix = "+" if value > 0 else ("-" if value < 0 else "")
+    return f"{prefix}{presenter._format_bytes(abs(value))}"
+
+
+def _print_watch_summary(scan_count: int, summary: ScanSummary, delta: dict[str, int] | None) -> None:
+    reclaimable = presenter._format_bytes(summary.reclaimable_size_bytes)
+    if delta is None:
+        presenter.console.print(
+            f"\\[scan #{scan_count}] Items: {summary.total_items} | "
+            f"Total: {presenter._format_bytes(summary.total_size_bytes)} | "
+            f"Reclaimable: [cyan]{reclaimable}[/cyan]"
+        )
+        return
+
+    items_str = f"{delta['items']:+d}" if delta["items"] else "0"
+    presenter.console.print(
+        f"\\[scan #{scan_count}] Items: {summary.total_items} ({items_str}) | "
+        f"Total: {presenter._format_bytes(summary.total_size_bytes)} "
+        f"({_signed_bytes(delta['total_size_bytes'])}) | "
+        f"Reclaimable: [cyan]{reclaimable}[/cyan] ({_signed_bytes(delta['reclaimable_size_bytes'])})"
+    )
+
+
+def _sleep_interruptibly(seconds: int, cancel_token: CancellationToken) -> None:
+    import time
+
+    slept = 0
+    while slept < seconds and not cancel_token.is_cancelled():
+        time.sleep(min(1, seconds - slept))
+        slept += 1
+
+
 @app.command()
 def watch(
     interval: int = typer.Option(60, "--interval", "-i", help="Rescan interval in seconds"),
     path: Path = typer.Argument(Path.home(), help="The root path to watch"),
+    once: bool = typer.Option(False, "--once", help="Run a single scan and exit"),
+    json_fmt: bool = typer.Option(False, "--json", help="Emit one JSON object per scan"),
 ) -> None:
     """Watch mode: periodically re-scan and report changes in reclaimable space."""
-    import signal
-    import time
+    interval = max(1, interval)
+    cancel_token = CancellationToken()
+    _install_signal_handlers(cancel_token)
 
-    from devclean.application.analyzers.pipeline import AnalyzerPipeline
-    from devclean.application.events.event_bus import EventBus
-    from devclean.application.use_cases.scan import ScanUseCase
-    from devclean.domain.entities.scan_context import ScanContext, ScanSettings
-    from devclean.infrastructure.system.platform import detect_platform
-    from devclean.infrastructure.system.services import DefaultPlatformServices
+    if not json_fmt:
+        presenter.console.print(f"[bold]Watch mode active[/bold] - scanning {path} every {interval}s")
+        presenter.console.print("Press Ctrl+C to stop\n")
 
-    registry = _build_pipeline(EventBus())
-    pipeline = AnalyzerPipeline(registry, EventBus())
-    use_case = ScanUseCase(pipeline)
-
-    scan_settings = ScanSettings(
-        exclude_patterns=tuple(settings.scan.exclude),
-        exclude_globs=tuple(settings.scan.exclude_globs),
-        auto_exclude_system_dirs=settings.scan.auto_exclude_system_dirs,
-    )
-
-    running = True
-
-    def signal_handler(signum: int, frame: object) -> None:
-        nonlocal running
-        running = False
-        presenter.console.print("\n[yellow]Watch mode stopped.[/yellow]")
-
-    signal.signal(signal.SIGINT, signal_handler)
-    if hasattr(signal, "SIGTERM"):
-        signal.signal(signal.SIGTERM, signal_handler)
-
-    presenter.console.print(f"[bold]Watch mode active[/bold] - scanning {path} every {interval}s")
-    presenter.console.print("Press Ctrl+C to stop\n")
-
-    previous_summary = None
+    previous_summary: ScanSummary | None = None
     scan_count = 0
 
-    while running:
+    while not cancel_token.is_cancelled():
         scan_count += 1
-        context = ScanContext(
-            root_paths=(path,),
-            settings=scan_settings,
-            platform=detect_platform(),
-            services=DefaultPlatformServices(),
-            cancelled=lambda: False,
-        )
-
         try:
-            result = use_case.execute(context)
-            summary = result.report.summary
-
-            if previous_summary is None:
-                presenter.console.print(
-                    f"\\[scan #{scan_count}] Items: {summary.total_items} | "
-                    f"Total: {presenter._format_bytes(summary.total_size_bytes)} | "
-                    f"Reclaimable: [cyan]{presenter._format_bytes(summary.reclaimable_size_bytes)}[/cyan]"
-                )
+            result = _run_scan(path, EventBus(), ProgressSubscriber(), cancel_token, show_progress=False)
+        except Exception as e:
+            if json_fmt:
+                print(json.dumps({"scan": scan_count, "error": str(e)}))
             else:
-                items_delta = summary.total_items - previous_summary.total_items
-                size_delta = summary.total_size_bytes - previous_summary.total_size_bytes
-                reclaim_delta = summary.reclaimable_size_bytes - previous_summary.reclaimable_size_bytes
-
-                items_str = f"{items_delta:+d}" if items_delta != 0 else "0"
-                size_str = presenter._format_bytes(abs(size_delta))
-                size_prefix = "+" if size_delta > 0 else ("-" if size_delta < 0 else "")
-                reclaim_str = f"{reclaim_delta:+d}" if reclaim_delta != 0 else "0"
-                reclaimable = presenter._format_bytes(summary.reclaimable_size_bytes)
-
-                presenter.console.print(
-                    f"\\[scan #{scan_count}] Items: {summary.total_items} ({items_str}) | "
-                    f"Total: {presenter._format_bytes(summary.total_size_bytes)} ({size_prefix}{size_str}) | "
-                    f"Reclaimable: [cyan]{reclaimable}[/cyan] ({reclaim_str})"
-                )
-
+                presenter.console.print(f"[bold red]Scan error: {e}[/bold red]")
+        else:
+            summary = result.report.summary
+            delta = _summary_delta(summary, previous_summary)
+            if json_fmt:
+                payload = {"scan": scan_count, "summary": summary, "delta": delta}
+                print(json.dumps(payload, cls=DevCleanJSONEncoder))
+            else:
+                _print_watch_summary(scan_count, summary, delta)
             previous_summary = summary
 
-        except Exception as e:
-            presenter.console.print(f"[bold red]Scan error: {e}[/bold red]")
+        if once:
+            break
+        _sleep_interruptibly(interval, cancel_token)
 
-        # Sleep in small increments so Ctrl+C is responsive
-        slept = 0
-        while slept < interval and running:
-            time.sleep(min(1, interval - slept))
-            slept += min(1, interval - slept)
-
+    if cancel_token.is_cancelled() and not json_fmt:
+        presenter.console.print("\n[yellow]Watch mode stopped.[/yellow]")
     raise typer.Exit(code=ExitCode.SUCCESS)
 
 

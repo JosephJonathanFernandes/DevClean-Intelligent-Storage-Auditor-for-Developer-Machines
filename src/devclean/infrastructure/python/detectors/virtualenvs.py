@@ -45,13 +45,15 @@ class VirtualEnvDetector(Detector):
                         break
 
                     if item.is_dir() and not item.is_symlink():
+                        # Honour user exclusions for both traversal and detection.
+                        if context.settings.is_excluded_dir(item):
+                            continue
+
                         # Check if this is a venv
                         if item.name in venv_names and (item / "pyvenv.cfg").exists():
                             yield self._analyze_venv(item, context)
                         else:
-                            # Avoid diving into excluded directories to save time
-                            if not context.settings.is_excluded_dir(item):
-                                stack.append(item)
+                            stack.append(item)
             except (PermissionError, FileNotFoundError):
                 continue
 

@@ -156,6 +156,9 @@ devclean watch
 
 # Scan every 30 seconds on a specific path
 devclean watch --interval 30 ./projects
+
+# One machine-readable scan (useful in scripts)
+devclean watch --once --json ./projects
 ```
 
 ### 8. Report Diffing
@@ -164,6 +167,15 @@ devclean report --json before.json
 # ... days later ...
 devclean report --json after.json
 devclean diff before.json after.json
+```
+
+### 9. Targeted Scans and History
+```bash
+# Extra excludes on top of the config file (repeatable)
+devclean scan --exclude node_modules --exclude-glob "*.log" ./projects
+
+# Most recent 5 cleanup executions
+devclean history --limit 5
 ```
 
 ## Documentation

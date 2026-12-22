@@ -19,6 +19,7 @@ from devclean.domain.enums.category import Category
 from devclean.domain.enums.cleanup import CleanupMode
 from devclean.domain.enums.confidence_level import ConfidenceLevel
 from devclean.domain.enums.risk_level import RiskLevel
+from devclean.domain.services.cancellation_token import CancellationToken
 from devclean.presentation.cli import main
 
 runner = CliRunner()
@@ -292,6 +293,114 @@ def test_explain_unknown_category_falls_back():
     result = runner.invoke(main.app, ["explain", "not-a-real-category"])
     assert result.exit_code == 0
     assert "Not A Real Category" in result.stdout
+
+
+def test_scan_forwards_exclude_options(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    captured = {}
+    result = _result(tmp_path)
+
+    def fake_run(path, event_bus, progress, cancel_token, show_progress, exclude=(), exclude_globs=()):
+        captured["exclude"] = exclude
+        captured["exclude_globs"] = exclude_globs
+        return result
+
+    monkeypatch.setattr(main, "_run_scan", fake_run)
+    invoked = runner.invoke(
+        main.app,
+        [
+            "scan",
+            str(tmp_path),
+            "--exclude",
+            "*.log",
+            "--exclude",
+            "tmp",
+            "--exclude-glob",
+            "build/*",
+        ],
+    )
+
+    assert invoked.exit_code == 0
+    assert captured == {"exclude": ("*.log", "tmp"), "exclude_globs": ("build/*",)}
+
+
+def test_watch_once_json(tmp_path: Path, fake_scan: ScanResult):
+    result = runner.invoke(main.app, ["watch", "--once", "--json", str(tmp_path)])
+
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout.strip().splitlines()[-1])
+    assert payload["scan"] == 1
+    assert payload["summary"]["total_items"] == 1
+    assert payload["delta"] is None
+
+
+def test_watch_once_human(tmp_path: Path, fake_scan: ScanResult):
+    result = runner.invoke(main.app, ["watch", "--once", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert "[scan #1]" in result.stdout
+    assert "Items: 1" in result.stdout
+    assert "Reclaimable" in result.stdout
+
+
+def test_watch_error_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("bad scan")
+
+    monkeypatch.setattr(main, "_run_scan", boom)
+
+    human = runner.invoke(main.app, ["watch", "--once", str(tmp_path)])
+    assert human.exit_code == 0
+    assert "Scan error" in human.stdout
+
+    machine = runner.invoke(main.app, ["watch", "--once", "--json", str(tmp_path)])
+    payload = json.loads(machine.stdout.strip().splitlines()[-1])
+    assert payload == {"scan": 1, "error": "bad scan"}
+
+
+def test_watch_delta_and_summary_formatting(monkeypatch: pytest.MonkeyPatch):
+    previous = ScanSummary(total_items=2, total_size_bytes=1000, reclaimable_size_bytes=500)
+    current = ScanSummary(total_items=1, total_size_bytes=800, reclaimable_size_bytes=400)
+
+    delta = main._summary_delta(current, previous)
+    assert delta == {"items": -1, "total_size_bytes": -200, "reclaimable_size_bytes": -100}
+
+    lines = []
+    fake_console = type("FakeConsole", (), {"print": staticmethod(lambda text: lines.append(text))})()
+    monkeypatch.setattr(main.presenter, "console", fake_console)
+
+    main._print_watch_summary(2, current, delta)
+
+    assert "(-1)" in lines[0]
+    assert "(-" in lines[0]
+    assert "[scan #2]" in lines[0]
+
+
+def test_sleep_interruptibly_honors_cancellation():
+    import time
+
+    token = CancellationToken()
+    token.cancel()
+    start = time.monotonic()
+    main._sleep_interruptibly(5, token)
+    assert time.monotonic() - start < 1
+
+
+def test_history_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    home = tmp_path / "home"
+    monkeypatch.setattr(Path, "home", lambda: home)
+    log_dir = home / ".devclean" / "history"
+    log_dir.mkdir(parents=True)
+    for index, timestamp in enumerate(
+        ["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z"], start=1
+    ):
+        entry = {"timestamp": timestamp, "freed_bytes": index, "policy": "balanced", "mode": "EXECUTE"}
+        (log_dir / f"2026-01-0{index}.json").write_text(json.dumps(entry), encoding="utf-8")
+
+    result = runner.invoke(main.app, ["history", "--limit", "1"])
+
+    assert result.exit_code == 0
+    assert "2026-01-03" in result.stdout
+    assert "2026-01-02" not in result.stdout
 
 
 def test_diff_failure(tmp_path: Path):

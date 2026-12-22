@@ -166,6 +166,23 @@ def test_virtualenv_detector_orphaned(tmp_path: Path):
     assert item.confidence == ConfidenceLevel.VERIFIED  # Verified orphan because base missing
 
 
+def test_virtualenv_detector_respects_exclusions(tmp_path: Path):
+    resolver = MockPlatformServices(tmp_path)
+    context = ScanContext(
+        root_paths=(tmp_path,),
+        settings=ScanSettings(exclude_patterns=(".venv",)),
+        platform=Platform.WINDOWS,
+        services=resolver,
+        cancelled=lambda: False,
+    )
+
+    venv_dir = tmp_path / "my_project" / ".venv"
+    venv_dir.mkdir(parents=True)
+    (venv_dir / "pyvenv.cfg").write_text("home = C:\\Python311")
+
+    assert list(VirtualEnvDetector().detect(context)) == []
+
+
 def test_installation_detector_duplicates(tmp_path: Path):
     resolver = MockPlatformServices(tmp_path)
     context = ScanContext(

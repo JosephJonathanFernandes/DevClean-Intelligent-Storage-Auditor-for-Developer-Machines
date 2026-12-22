@@ -151,3 +151,20 @@ def test_node_modules_detected(context: ScanContext, tmp_path: Path):
     assert len(items) == 1
     assert items[0].path == project / "node_modules"
     assert items[0].metadata["has_package_json"] is True
+
+
+def test_node_modules_respects_exclusions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    project = tmp_path / "project"
+    (project / "node_modules" / "pkg").mkdir(parents=True)
+    (project / "package.json").write_text("{}")
+
+    context = ScanContext(
+        root_paths=(tmp_path,),
+        settings=ScanSettings(exclude_patterns=("node_modules",)),
+        platform=Platform.WINDOWS,
+        services=MockPlatformServices(tmp_path),
+        cancelled=lambda: False,
+    )
+
+    assert list(NodeModulesDetector().detect(context)) == []
