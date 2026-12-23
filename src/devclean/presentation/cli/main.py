@@ -109,16 +109,59 @@ def _install_signal_handlers(cancel_token: CancellationToken) -> None:
         signal.signal(signal.SIGTERM, _handle_signal)
 
 
+def _load_profile(profile_name: str) -> dict[str, Any]:
+    """Return validated profile overrides from config.toml, or exit with code 2."""
+    if not profile_name:
+        return {}
+
+    if profile_name not in settings.profiles:
+        available = ", ".join(sorted(settings.profiles)) or "none"
+        presenter.console.print(f"[bold red]Unknown profile '{profile_name}'. Available: {available}[/bold red]")
+        raise typer.Exit(code=ExitCode.VALIDATION_FAILURE)
+    profile = settings.get_profile(profile_name)
+
+    from devclean.infrastructure.config.settings import VALID_FORMATS, VALID_POLICIES
+
+    policy = profile.get("policy")
+    if policy is not None and policy not in VALID_POLICIES:
+        presenter.console.print(f"[bold red]Profile '{profile_name}' has invalid policy '{policy}'.[/bold red]")
+        raise typer.Exit(code=ExitCode.VALIDATION_FAILURE)
+
+    report_format = profile.get("format")
+    if report_format is not None and report_format not in VALID_FORMATS:
+        presenter.console.print(f"[bold red]Profile '{profile_name}' has invalid format '{report_format}'.[/bold red]")
+        raise typer.Exit(code=ExitCode.VALIDATION_FAILURE)
+
+    for key in ("exclude", "exclude_globs"):
+        value = profile.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(entry, str) for entry in value):
+            presenter.console.print(
+                f"[bold red]Profile '{profile_name}' field '{key}' must be a list of strings.[/bold red]"
+            )
+            raise typer.Exit(code=ExitCode.VALIDATION_FAILURE)
+
+    auto_exclude = profile.get("auto_exclude_system_dirs")
+    if auto_exclude is not None and not isinstance(auto_exclude, bool):
+        presenter.console.print(
+            f"[bold red]Profile '{profile_name}' field 'auto_exclude_system_dirs' must be a boolean.[/bold red]"
+        )
+        raise typer.Exit(code=ExitCode.VALIDATION_FAILURE)
+
+    return profile
+
+
 def _build_scan_context(
     path: Path,
     cancel_token: CancellationToken,
     exclude: tuple[str, ...] = (),
     exclude_globs: tuple[str, ...] = (),
+    profile: dict[str, Any] | None = None,
 ) -> ScanContext:
+    profile = profile or {}
     scan_settings = ScanSettings(
-        exclude_patterns=tuple(settings.scan.exclude) + exclude,
-        exclude_globs=tuple(settings.scan.exclude_globs) + exclude_globs,
-        auto_exclude_system_dirs=settings.scan.auto_exclude_system_dirs,
+        exclude_patterns=tuple(settings.scan.exclude) + tuple(profile.get("exclude", [])) + exclude,
+        exclude_globs=tuple(settings.scan.exclude_globs) + tuple(profile.get("exclude_globs", [])) + exclude_globs,
+        auto_exclude_system_dirs=profile.get("auto_exclude_system_dirs", settings.scan.auto_exclude_system_dirs),
     )
     return ScanContext(
         root_paths=(path,),
@@ -137,11 +180,12 @@ def _run_scan(
     show_progress: bool,
     exclude: tuple[str, ...] = (),
     exclude_globs: tuple[str, ...] = (),
+    profile: dict[str, Any] | None = None,
 ) -> ScanResult:
     registry = _build_pipeline(event_bus)
     pipeline = AnalyzerPipeline(registry, event_bus)
     use_case = ScanUseCase(pipeline)
-    context = _build_scan_context(path, cancel_token, exclude=exclude, exclude_globs=exclude_globs)
+    context = _build_scan_context(path, cancel_token, exclude=exclude, exclude_globs=exclude_globs, profile=profile)
     if show_progress:
         with progress.run():
             return use_case.execute(context)
@@ -216,9 +260,11 @@ def scan(
     ndjson_fmt: bool = typer.Option(False, "--ndjson", help="Output streaming NDJSON"),
     exclude: list[str] = typer.Option([], "--exclude", help="Additional exclude pattern (repeatable)"),
     exclude_glob: list[str] = typer.Option([], "--exclude-glob", help="Additional exclude glob (repeatable)"),
+    profile_name: str = typer.Option("", "--profile", help="Apply [profile.<name>] from config.toml"),
 ) -> None:
     """Scan the system for reclaimable space."""
     try:
+        profile = _load_profile(profile_name)
         event_bus = EventBus()
         progress = ProgressSubscriber()
         cancel_token = CancellationToken()
@@ -236,6 +282,7 @@ def scan(
             show_progress,
             exclude=tuple(exclude),
             exclude_globs=tuple(exclude_glob),
+            profile=profile,
         )
 
         if json_fmt or ndjson_fmt:
@@ -263,10 +310,12 @@ def cleanup(
     yes: bool = typer.Option(False, "--yes", "-y", help="Execute all planned actions without prompts"),
     exclude: list[str] = typer.Option([], "--exclude", help="Additional exclude pattern (repeatable)"),
     exclude_glob: list[str] = typer.Option([], "--exclude-glob", help="Additional exclude glob (repeatable)"),
+    profile_name: str = typer.Option("", "--profile", help="Apply [profile.<name>] from config.toml"),
 ) -> None:
     """Run a scan and interactively clean up space."""
     try:
-        selected_policy_name = policy_name or settings.cleanup.policy
+        profile = _load_profile(profile_name)
+        selected_policy_name = policy_name or str(profile.get("policy", "")) or settings.cleanup.policy
         policy = _resolve_policy(selected_policy_name)
         event_bus = EventBus()
         progress = ProgressSubscriber()
@@ -285,6 +334,7 @@ def cleanup(
             show_progress,
             exclude=tuple(exclude),
             exclude_globs=tuple(exclude_glob),
+            profile=profile,
         )
 
         engine = RecommendationEngine()
@@ -325,14 +375,16 @@ def report(
     json_out: str = typer.Option("", "--json", help="Path to save JSON report"),
     exclude: list[str] = typer.Option([], "--exclude", help="Additional exclude pattern (repeatable)"),
     exclude_glob: list[str] = typer.Option([], "--exclude-glob", help="Additional exclude glob (repeatable)"),
+    profile_name: str = typer.Option("", "--profile", help="Apply [profile.<name>] from config.toml"),
 ) -> None:
     """Generate reports of findings."""
     try:
-        # If neither is provided, fallback to default format from config
+        profile = _load_profile(profile_name)
+
+        # If neither is provided, fallback to default format from config/profile
         if not html and not json_out:
-            if settings.reports.default_format == "html":
-                html = "report.html"
-            elif settings.reports.default_format == "json":
+            default_format = str(profile.get("format", settings.reports.default_format))
+            if default_format == "json":
                 json_out = "report.json"
             else:
                 html = "report.html"
@@ -351,6 +403,7 @@ def report(
             show_progress=True,
             exclude=tuple(exclude),
             exclude_globs=tuple(exclude_glob),
+            profile=profile,
         )
 
         engine = RecommendationEngine()
@@ -556,6 +609,14 @@ policy = "balanced"
 [reports]
 # Default report format: html or json
 default_format = "html"
+
+# Profiles apply per command: devclean scan --profile ci
+# [profile.ci]
+# exclude = ["node_modules", "dist"]
+# exclude_globs = ["*.log"]
+# auto_exclude_system_dirs = true
+# policy = "conservative"
+# format = "json"
 """
 
     config_path.write_text(default_config, encoding="utf-8")
@@ -673,6 +734,7 @@ def doctor() -> None:
         "Config Loaded",
         str(settings.config_path) if settings.config_path else "[yellow]Defaults Only[/yellow]",
     )
+    table.add_row("Environment", "Profiles Loaded", str(len(settings.profiles)))
     table.add_row("Permissions", "History Writable", "[green]Yes[/green]" if log_writable else "[red]No[/red]")
     table.add_row("Permissions", "Administrator", "[green]Yes[/green]" if admin_status else "[yellow]No[/yellow]")
     table.add_row("Plugins", "Total Loaded", str(len(registry.get_all())))
@@ -736,9 +798,11 @@ def watch(
     path: Path = typer.Argument(Path.home(), help="The root path to watch"),
     once: bool = typer.Option(False, "--once", help="Run a single scan and exit"),
     json_fmt: bool = typer.Option(False, "--json", help="Emit one JSON object per scan"),
+    profile_name: str = typer.Option("", "--profile", help="Apply [profile.<name>] from config.toml"),
 ) -> None:
     """Watch mode: periodically re-scan and report changes in reclaimable space."""
     interval = max(1, interval)
+    profile = _load_profile(profile_name)
     cancel_token = CancellationToken()
     _install_signal_handlers(cancel_token)
 
@@ -752,7 +816,14 @@ def watch(
     while not cancel_token.is_cancelled():
         scan_count += 1
         try:
-            result = _run_scan(path, EventBus(), ProgressSubscriber(), cancel_token, show_progress=False)
+            result = _run_scan(
+                path,
+                EventBus(),
+                ProgressSubscriber(),
+                cancel_token,
+                show_progress=False,
+                profile=profile,
+            )
         except Exception as e:
             if json_fmt:
                 print(json.dumps({"scan": scan_count, "error": str(e)}))

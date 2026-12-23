@@ -299,7 +299,7 @@ def test_scan_forwards_exclude_options(tmp_path: Path, monkeypatch: pytest.Monke
     captured = {}
     result = _result(tmp_path)
 
-    def fake_run(path, event_bus, progress, cancel_token, show_progress, exclude=(), exclude_globs=()):
+    def fake_run(path, event_bus, progress, cancel_token, show_progress, exclude=(), exclude_globs=(), profile=None):
         captured["exclude"] = exclude
         captured["exclude_globs"] = exclude_globs
         return result
@@ -321,6 +321,113 @@ def test_scan_forwards_exclude_options(tmp_path: Path, monkeypatch: pytest.Monke
 
     assert invoked.exit_code == 0
     assert captured == {"exclude": ("*.log", "tmp"), "exclude_globs": ("build/*",)}
+
+
+def test_build_scan_context_applies_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main.settings.scan, "exclude", [])
+    monkeypatch.setattr(main.settings.scan, "exclude_globs", [])
+    monkeypatch.setattr(main.settings.scan, "auto_exclude_system_dirs", True)
+    monkeypatch.setattr(
+        main.settings,
+        "profiles",
+        {
+            "ci": {
+                "exclude": ["node_modules"],
+                "exclude_globs": ["*.log"],
+                "auto_exclude_system_dirs": False,
+            }
+        },
+    )
+
+    profile = main._load_profile("ci")
+    context = main._build_scan_context(
+        tmp_path,
+        CancellationToken(),
+        exclude=("dist",),
+        exclude_globs=("build/*",),
+        profile=profile,
+    )
+
+    assert context.settings.exclude_patterns == ("node_modules", "dist")
+    assert context.settings.exclude_globs == ("*.log", "build/*")
+    assert context.settings.auto_exclude_system_dirs is False
+
+
+def test_unknown_profile_exits_with_validation_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main.settings, "profiles", {"ci": {}})
+
+    result = runner.invoke(main.app, ["scan", str(tmp_path), "--profile", "nope"])
+
+    assert result.exit_code == 2
+    assert "Unknown profile" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "profile_data",
+    [
+        {"policy": "yolo"},
+        {"format": "xml"},
+        {"exclude": "node_modules"},
+        {"exclude_globs": [1]},
+        {"auto_exclude_system_dirs": "yes"},
+    ],
+)
+def test_invalid_profile_exits_with_validation_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile_data: dict
+):
+    monkeypatch.setattr(main.settings, "profiles", {"bad": profile_data})
+
+    result = runner.invoke(main.app, ["scan", str(tmp_path), "--profile", "bad"])
+
+    assert result.exit_code == 2
+    assert "Profile 'bad'" in result.stdout
+
+
+def test_empty_profile_is_valid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main.settings, "profiles", {"empty": {}})
+    assert main._load_profile("empty") == {}
+
+
+def test_cleanup_profile_sets_policy(tmp_path: Path, fake_scan: ScanResult, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main.settings, "profiles", {"ci": {"policy": "aggressive"}})
+    seen = {}
+    monkeypatch.setattr(
+        main,
+        "_execute_selected_actions",
+        lambda path, plan, policy, assume_yes=False: seen.update(policy=policy),
+    )
+
+    result = runner.invoke(main.app, ["cleanup", str(tmp_path), "--profile", "ci", "--yes"])
+
+    assert result.exit_code == 0
+    assert seen["policy"] == "aggressive"
+
+
+def test_report_profile_selects_format(tmp_path: Path, fake_scan: ScanResult, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main.settings, "profiles", {"machine": {"format": "json"}})
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(main.app, ["report", str(tmp_path), "--profile", "machine"])
+
+    assert result.exit_code == 0
+    assert (tmp_path / "report.json").exists()
+
+
+def test_watch_profile_is_applied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    captured = {}
+    result = _result(tmp_path)
+
+    def fake_run(path, event_bus, progress, cancel_token, show_progress, exclude=(), exclude_globs=(), profile=None):
+        captured["profile"] = profile
+        return result
+
+    monkeypatch.setattr(main, "_run_scan", fake_run)
+    monkeypatch.setattr(main.settings, "profiles", {"ci": {"exclude": ["dist"]}})
+
+    invoked = runner.invoke(main.app, ["watch", "--once", "--json", str(tmp_path), "--profile", "ci"])
+
+    assert invoked.exit_code == 0
+    assert captured["profile"] == {"exclude": ["dist"]}
 
 
 def test_watch_once_json(tmp_path: Path, fake_scan: ScanResult):

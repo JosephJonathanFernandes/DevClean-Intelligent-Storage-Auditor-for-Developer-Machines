@@ -142,6 +142,23 @@ devclean version --verbose
 devclean config-init
 ```
 
+Profiles group per-workflow overrides in `~/.devclean/config.toml`:
+
+```toml
+[profile.ci]
+exclude = ["node_modules", "dist"]
+exclude_globs = ["*.log"]
+auto_exclude_system_dirs = true
+policy = "conservative"
+format = "json"
+```
+
+```bash
+devclean scan --profile ci
+devclean cleanup --profile ci --yes
+devclean report --profile ci
+```
+
 ### 6. Undo / Rollback
 ```bash
 devclean undo
